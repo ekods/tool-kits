@@ -404,7 +404,6 @@ function tk_seo_indexability_apply(string $url, string $kind, string $canonical 
 function tk_seo_indexability_ajax(): void {
     if (!tk_is_admin_user() || !tk_license_features_enabled()) { wp_send_json_error(array('message' => 'Forbidden'), 403); }
     check_ajax_referer('tk_seo_indexability', 'nonce');
-    $url = tk_seo_indexability_url((string) tk_post('url', ''));
     try {
         $operation = (string) tk_post('operation', 'scan');
         if ($operation === 'discover') {
@@ -422,25 +421,60 @@ function tk_seo_indexability_ajax(): void {
             if ($page === 1) { tk_update_option('seo_indexability_report', array()); }
             wp_send_json_success($batch);
         }
-        if ($url === '') { throw new RuntimeException('Enter a URL on this website.'); }
-        $message = '';
         if ($operation === 'fix') {
+            $url = tk_seo_indexability_url((string) tk_post('url', ''));
+            if ($url === '') { throw new RuntimeException('Enter a URL on this website.'); }
             $message = tk_seo_indexability_apply($url, (string) tk_post('kind', ''), (string) tk_post('canonical', ''));
-            if (function_exists('tk_page_cache_purge')) { tk_page_cache_purge(); }
+            if (function_exists('tk_page_cache_purge')) { tk_page_cache_purge(false); }
             if (function_exists('tk_server_cache_purge_layers')) { tk_server_cache_purge_layers(); }
             // Recheck in a separate request so a slow site cannot exhaust this request's time budget.
             wp_send_json_success(array('message' => $message));
-        } elseif ($operation !== 'scan') { throw new RuntimeException('Unknown operation.'); }
-        $item = tk_seo_indexability_scan($url);
-        $item['editable'] = tk_seo_indexability_editable($url);
-        $item['has_fix'] = isset(tk_seo_indexability_fixes()[hash('sha256', $url)]);
+        }
+        if ($operation !== 'scan' && $operation !== 'scan_batch') { throw new RuntimeException('Unknown operation.'); }
+        $urls = $operation === 'scan_batch' ? tk_post('urls', array()) : array(tk_post('url', ''));
+        if (!is_array($urls) || !$urls || count($urls) > 8) { throw new RuntimeException('Enter between one and eight URLs.'); }
+        foreach ($urls as &$url) {
+            $url = is_string($url) ? tk_seo_indexability_url($url) : '';
+            if ($url === '') { throw new RuntimeException('Enter a URL on this website.'); }
+        }
+        unset($url);
+        $results = tk_seo_indexability_scan_batch($urls);
+        if ($operation === 'scan_batch') { wp_send_json_success($results); }
+        if ($results['errors']) { throw new RuntimeException(reset($results['errors'])); }
+        wp_send_json_success(array('item' => reset($results['items']), 'message' => ''));
+    } catch (RuntimeException $exception) { wp_send_json_error(array('message' => $exception->getMessage()), 400); }
+}
+
+function tk_seo_indexability_scan_batch(array $urls): array {
+    // Each URL keeps its 25-second check budget. Slow URLs defer the remaining work to the next request.
+    $next_url_deadline = microtime(true) + 4.0;
+    $fixes = tk_seo_indexability_fixes();
+    $items = array();
+    $errors = array();
+    $checked = 0;
+    foreach ($urls as $url) {
+        $checked++;
+        try {
+            $item = tk_seo_indexability_scan($url);
+            $item['editable'] = tk_seo_indexability_editable($url);
+            $key = hash('sha256', $url);
+            $item['has_fix'] = isset($fixes[$key]);
+            $items[$key] = $item;
+        } catch (RuntimeException $exception) {
+            $errors[$url] = $exception->getMessage();
+        }
+        if (microtime(true) >= $next_url_deadline) { break; }
+    }
+    if ($items) {
         $report = tk_get_option('seo_indexability_report', array());
         $report = is_array($report) ? $report : array();
-        unset($report[hash('sha256', $url)]);
-        $report[hash('sha256', $url)] = $item;
+        foreach ($items as $key => $item) {
+            unset($report[$key]);
+            $report[$key] = $item;
+        }
         tk_update_option('seo_indexability_report', $report);
-        wp_send_json_success(array('item' => $item, 'message' => $message));
-    } catch (RuntimeException $exception) { wp_send_json_error(array('message' => $exception->getMessage()), 400); }
+    }
+    return array('checked' => $checked, 'items' => array_values($items), 'errors' => $errors);
 }
 
 /** Add exact Allow rules inside existing matching groups; retain all other policy. */

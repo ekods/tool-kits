@@ -151,6 +151,22 @@ def main():
                 request("/purge", "POST")
                 assert not list(cache.glob("*.html")) and not list(cache.glob("*.meta.json"))
                 checks += 1
+                fixture.write_text(json.dumps({
+                    "woocommerce": True,
+                    "page_cache_woocommerce_independent_paths": "/about/\n/shop/\n/product/sample/\n/homepage-with-products/",
+                }))
+                stock_sensitive_paths = ["/shop/", "/product/sample/", "/homepage-with-products/", "/unverified/"]
+                for path in ["/about/", *stock_sensitive_paths]:
+                    assert request(path)[0]["x-tool-kits-cache"] == "MISS"
+                    assert request(path)[0]["x-tool-kits-cache"] == "HIT-EARLY"
+                request("/stock-update", "POST")
+                assert request("/about/?utm_source=stock-test")[0]["x-tool-kits-cache"] == "HIT-EARLY"
+                for path in stock_sensitive_paths:
+                    assert request(path)[0]["x-tool-kits-cache"] == "MISS", path
+                checks += 1 + len(stock_sensitive_paths)
+                request("/purge", "POST")
+                assert request("/about/")[0]["x-tool-kits-cache"] == "MISS"
+                checks += 1
                 request("/outer")
                 fixture.write_text(json.dumps({"unlicensed": True}))
                 request("/license-refresh", "POST")

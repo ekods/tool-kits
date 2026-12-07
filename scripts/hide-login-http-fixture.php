@@ -17,6 +17,7 @@ function is_admin() { return preg_match('#/wp-admin(?:/|$)#', parse_url($_SERVER
 function wp_doing_ajax() { return basename(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH)) === 'admin-ajax.php'; }
 function wp_unslash($value) { return $value; }
 function tk_get_ip() { return '192.0.2.10'; }
+function tk_ip_in_ranges(string $ip, array $ranges): bool { return in_array($ip, $ranges, true); }
 function get_transient($key) { return $GLOBALS['transients'][$key] ?? false; }
 function set_transient($key, $value, $ttl) {
     $GLOBALS['transients'][$key] = $value;

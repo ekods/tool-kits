@@ -1,3 +1,14 @@
+## Tool Kits 2.7.98
+
+The frontend license notice shown to signed-in users while the license is inactive is
+now fixed at the bottom-right of the viewport with a frosted-glass look (translucent
+background, backdrop blur, soft border). It stays visible while scrolling and keeps
+its 400 px width cap and narrow-screen fit. Text, link and visibility rules are
+unchanged. No option or database migration.
+
+Validation: PHP lint and release metadata check. Not checked in a browser or on a
+live WordPress install.
+
 ## Tool Kits 2.7.95
 
 Search Console HTML-file verification without uploading a file. Search Console

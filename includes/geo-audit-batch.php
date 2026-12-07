@@ -87,18 +87,27 @@ function tk_geo_batch_step(): void {
     $state = get_transient($key);
     if (!is_array($state)) { wp_send_json_error(array('message' => 'Audit session expired. Start again.'), 410); }
     $index = count($state['items']);
-    if (isset($state['targets'][$index])) {
+    $items = array();
+    $limit = ($_POST['batch'] ?? '') === '1' ? 8 : 1;
+    // Leave the normal 20-second timeout available for each URL and limit the request to roughly 25 seconds.
+    $next_url_deadline = microtime(true) + 4.0;
+    while (isset($state['targets'][$index]) && count($items) < $limit) {
         $target = $state['targets'][$index];
-        $state['items'][] = tk_seo_geo_audit_url($target['url'], 20, true);
-        set_transient($key, $state, HOUR_IN_SECONDS);
+        $items[] = tk_seo_geo_audit_url($target['url'], 20, true);
+        $index++;
+        if (microtime(true) >= $next_url_deadline) { break; }
+    }
+    if ($items) {
+        $state['items'] = array_merge($state['items'], $items);
         $merged = array();
         foreach (array_merge($state['existing'] ?? array(), $state['items']) as $item) { $merged[$item['url']] = $item; }
         $report_total = max(count($merged), (int) ($state['existing_total'] ?? 0), count($state['targets']));
         tk_update_option('seo_geo_audit_report', tk_geo_batch_report(array_values($merged), $report_total));
     }
-    $done = count($state['items']) >= count($state['targets']);
+    $done = $index >= count($state['targets']);
     if ($done) { delete_transient($key); }
-    wp_send_json_success(array('done' => $done, 'checked' => count($state['items']), 'total' => count($state['targets']), 'item' => $state['items'][$index] ?? null));
+    elseif ($items) { set_transient($key, $state, HOUR_IN_SECONDS); }
+    wp_send_json_success(array('done' => $done, 'checked' => $index, 'total' => count($state['targets']), 'item' => $items[0] ?? null, 'items' => $items));
 }
 
 function tk_geo_fixable_issues(array $item): array {
@@ -134,7 +143,7 @@ function tk_geo_fix_batch_step(): void {
         $fixes = (array) tk_get_option('geo_crawler_fixes', array());
         if ($url !== '' && tk_geo_apply_audit_fixes($url, $issues, $fixes)) {
             tk_update_option('geo_crawler_fixes', $fixes);
-            if (function_exists('tk_page_cache_purge')) { tk_page_cache_purge(); }
+            if (function_exists('tk_page_cache_purge')) { tk_page_cache_purge(false); }
             $fresh = tk_seo_geo_audit_url($url, 20, true);
             $remaining = array_intersect($issues, (array) ($fresh['issues'] ?? array()));
             $fetch_ok = isset($fresh['score']) && (int) ($fresh['status'] ?? 0) >= 200 && (int) ($fresh['status'] ?? 0) < 400;

@@ -347,7 +347,7 @@ function tk_license_frontend_notice(): void {
     $rendered = true;
     ?>
     <aside class="tk-license-frontend-notice" aria-label="<?php esc_attr_e('Tool Kits license', 'tool-kits'); ?>"
-        style="position:absolute;inset-block-start:calc(1rem + var(--wp-admin--admin-bar--height, 0px));inset-inline-end:1rem;z-index:10000;box-sizing:border-box;width:400px;max-width:calc(100% - 2rem);padding:.75rem 1rem;border:1px solid #a87927;border-radius:8px;background:#fff6df;color:#36270b;box-shadow:0 6px 20px rgba(54,39,11,.14);overflow-wrap:anywhere">
+        style="position:fixed;inset-block-end:1rem;inset-inline-end:1rem;z-index:10000;box-sizing:border-box;width:400px;max-width:calc(100% - 2rem);padding:.75rem 1rem;border:1px solid rgba(255,255,255,.45);border-radius:12px;background:rgba(255,246,223,.55);-webkit-backdrop-filter:blur(14px) saturate(160%);backdrop-filter:blur(14px) saturate(160%);color:#36270b;box-shadow:0 8px 32px rgba(54,39,11,.2),inset 0 1px 0 rgba(255,255,255,.5);overflow-wrap:anywhere">
         <strong style="display:block">Tool Kits</strong>
         <p style="margin:.25rem 0 0"><?php esc_html_e('Features are paused until the license is active.', 'tool-kits'); ?></p>
         <?php if (tk_toolkits_can_manage()) : ?>
@@ -997,6 +997,7 @@ function tk_option_init_defaults() {
         'page_cache_enabled' => 0,
         'page_cache_ttl' => 3600,
         'page_cache_exclude_paths' => "/wp-login.php\n/wp-admin\n",
+        'page_cache_woocommerce_independent_paths' => '',
         'page_cache_preload_urls' => '',
         'page_cache_auto_preload_after_purge' => 0,
         'fragment_cache_keys' => array(),

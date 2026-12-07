@@ -216,7 +216,9 @@ function tk_rate_limit_parse_ip_list($raw) {
         if ($ip === '') {
             continue;
         }
-        if (!filter_var($ip, FILTER_VALIDATE_IP)) {
+        // An IP or a CIDR range; a valid range always contains its own network address.
+        $network = explode('/', $ip, 2)[0];
+        if (!filter_var($network, FILTER_VALIDATE_IP) || !tk_ip_in_ranges($network, array($ip))) {
             continue;
         }
         $list[] = $ip;
@@ -233,7 +235,8 @@ function tk_rate_limit_is_whitelisted($ip) {
     if (!is_string($ip) || $ip === '') {
         return false;
     }
-    return in_array($ip, tk_rate_limit_whitelist_ips(), true);
+    // Same matcher as the firewall: CIDR ranges and any IPv6 notation.
+    return tk_ip_in_ranges($ip, tk_rate_limit_whitelist_ips());
 }
 
 // Blocked IPs live in their own option (read only on login and form POSTs). Inside tk_options, every newly
@@ -431,7 +434,7 @@ function tk_render_rate_limit_page($title = null, $description = null) {
                         </p>
 
                         <p>
-                            Whitelist IPs (one per line)<br>
+                            Whitelist IPs or CIDR ranges (one per line)<br>
                             <textarea name="whitelist" rows="4" class="large-text"><?php echo esc_textarea((string) tk_get_option('rate_limit_whitelist', '')); ?></textarea>
                         </p>
 
@@ -696,8 +699,10 @@ function tk_rate_limit_save() {
     ));
     if (!empty($whitelist_ips)) {
         $blocked = tk_rate_limit_blocked_ips();
-        foreach ($whitelist_ips as $ip) {
-            unset($blocked[$ip]);
+        foreach (array_keys($blocked) as $ip) {
+            if (tk_ip_in_ranges((string) $ip, $whitelist_ips)) {
+                unset($blocked[$ip]);
+            }
         }
         tk_rate_limit_save_blocked_ips($blocked);
     }

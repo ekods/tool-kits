@@ -144,7 +144,12 @@ final class TK_Page_Cache_Runtime {
         header('X-Tool-Kits-Cache: ' . $hit);
     }
 
-    /** A hash binds the two atomic files; a purge generation rejects old pairs. */
+    public static function generations(string $value): array {
+        $parts = explode("\n", $value, 2);
+        return array($parts[0], $parts[1] ?? '');
+    }
+
+    /** A hash binds the two atomic files; purge generations reject old pairs. */
     public static function read(string $path, int $ttl): ?array {
         clearstatcache(true, $path);
         if (!is_file($path) || ($ttl > 0 && time() - (int) @filemtime($path) > $ttl)) { return null; }
@@ -152,8 +157,11 @@ final class TK_Page_Cache_Runtime {
         if (!$state || !flock($state, LOCK_SH)) { if ($state) { fclose($state); } return null; }
         try {
             $meta = json_decode((string) @file_get_contents($path . '.meta.json'), true);
+            list($generation, $woocommerce_generation) = self::generations((string) stream_get_contents($state));
             if (!is_array($meta) || ($meta['format'] ?? null) !== self::FORMAT || !is_array($meta['headers'] ?? null)
-                || ($meta['generation'] ?? null) !== stream_get_contents($state)) { return null; }
+                || ($meta['generation'] ?? null) !== $generation
+                || (($meta['woocommerce_independent'] ?? false) !== true
+                    && ($meta['woocommerce_generation'] ?? '') !== $woocommerce_generation)) { return null; }
             $html = @file_get_contents($path);
             if (!is_string($html) || !hash_equals((string) ($meta['sha256'] ?? ''), hash('sha256', $html))) { return null; }
             return array('html' => $html, 'headers' => $meta['headers']);

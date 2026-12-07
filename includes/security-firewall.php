@@ -64,42 +64,8 @@ function tk_firewall_request_ip(): string {
 }
 
 function tk_firewall_ip_matches_rule(string $ip, string $rule): bool {
-    $rule = trim($rule);
-    if ($ip === '' || $rule === '') {
-        return false;
-    }
-    if (strpos($rule, '/') === false) {
-        // Binary compare so differently written IPv6 (2001:DB8:0::1 vs 2001:db8::1) still matches.
-        $ip_binary = @inet_pton($ip);
-        $rule_binary = @inet_pton($rule);
-        if ($ip_binary !== false && $rule_binary !== false) {
-            return hash_equals($rule_binary, $ip_binary);
-        }
-        return hash_equals(strtolower($rule), strtolower($ip));
-    }
-
-    list($network, $prefix) = array_pad(explode('/', $rule, 2), 2, '');
-    $ip_binary = @inet_pton($ip);
-    $network_binary = @inet_pton($network);
-    if ($ip_binary === false || $network_binary === false || strlen($ip_binary) !== strlen($network_binary)) {
-        return false;
-    }
-    $bits = strlen($ip_binary) * 8;
-    $prefix = filter_var($prefix, FILTER_VALIDATE_INT, array('options' => array('min_range' => 0, 'max_range' => $bits)));
-    if ($prefix === false) {
-        return false;
-    }
-
-    $full_bytes = intdiv((int) $prefix, 8);
-    $remaining_bits = (int) $prefix % 8;
-    if ($full_bytes > 0 && substr($ip_binary, 0, $full_bytes) !== substr($network_binary, 0, $full_bytes)) {
-        return false;
-    }
-    if ($remaining_bits === 0) {
-        return true;
-    }
-    $mask = (0xFF << (8 - $remaining_bits)) & 0xFF;
-    return (ord($ip_binary[$full_bytes]) & $mask) === (ord($network_binary[$full_bytes]) & $mask);
+    // One CIDR matcher for the whole plugin; it rejects malformed prefixes such as '/-0', '/+8' and '/ 8'.
+    return tk_ip_in_ranges($ip, array($rule));
 }
 
 function tk_firewall_ip_matches_any(string $ip, array $rules): bool {

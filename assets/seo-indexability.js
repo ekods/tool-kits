@@ -116,9 +116,10 @@
     function captureCanonicalTargets() {
         root.querySelectorAll('input[data-indexability-canonical]').forEach(function (input) { canonicalDrafts.set(input.dataset.indexabilityCanonical, input.value); });
     }
-    async function request(url, operation, kind, canonical, page) {
+    async function request(url, operation, kind, canonical, page, urls) {
         var body = new URLSearchParams({ action: 'tk_seo_indexability', nonce: root.dataset.nonce, url: url, operation: operation || 'scan', kind: kind || '', canonical: canonical || '', page: String(page || 1) });
         if (operation === 'discover') { body.set('source', source.value); body.set('urls', urlsBox.value); }
+        if (operation === 'scan_batch') { urls.forEach(function (target) { body.append('urls[]', target); }); }
         var response = await fetch(window.ajaxurl, { method: 'POST', credentials: 'same-origin', body: body });
         var data;
         try { data = await response.json(); }
@@ -313,13 +314,30 @@
                 status.textContent = (source.value === 'site' ? 'Finding public pages on ' + root.dataset.home : source.value === 'sitemap' ? 'Reading the sitemap' : 'Reading the pasted URL list') + '… ' + checked + ' checked.';
                 var batch = await request('', 'discover', '', '', page);
                 if (page === 1) { items.clear(); canonicalDrafts.clear(); currentPage = 1; render(); }
-                for (var i = 0; i < batch.urls.length; i++) {
-                    var url = batch.urls[i];
-                    if (seen.has(url)) continue;
+                var targets = batch.urls.filter(function (url) {
+                    if (seen.has(url)) return false;
                     seen.add(url);
-                    status.textContent = 'Checking page ' + seen.size + ': ' + url;
-                    try { var data = await request(url); items.set(data.item.url, data.item); checked++; render(); lock(true); }
-                    catch (error) { failures.push(url + ': ' + error.message); }
+                    return true;
+                });
+                for (var i = 0; i < targets.length;) {
+                    var group = targets.slice(i, i + 8);
+                    status.textContent = 'Checking from page ' + (checked + failures.length + 1) + ': ' + group[0];
+                    try {
+                        var data = await request('', 'scan_batch', '', '', 1, group);
+                        if (!Number.isInteger(data.checked) || data.checked < 1 || data.checked > group.length || !Array.isArray(data.items)) {
+                            throw new Error('The server returned an incomplete batch.');
+                        }
+                        data.items.forEach(function (item) { items.set(item.url, item); });
+                        checked += data.items.length;
+                        Object.keys(data.errors || {}).forEach(function (url) { failures.push(url + ': ' + data.errors[url]); });
+                        i += data.checked;
+                    } catch (error) {
+                        var url = group[0];
+                        try { var single = await request(url); items.set(single.item.url, single.item); checked++; }
+                        catch (singleError) { failures.push(url + ': ' + singleError.message); }
+                        i++;
+                    }
+                    render();
                 }
                 more = batch.has_more; page = batch.next_page;
             }

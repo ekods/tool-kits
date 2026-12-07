@@ -1,6 +1,9 @@
 # Rencana Tes Regresi Tool Kits (target v2.8.0)
 
-Status: rencana, belum dikerjakan. Dibuat 6 November 2026 setelah rilis 2.7.80.
+Status: sedang dikerjakan. Dibuat 6 November 2026 setelah rilis 2.7.80. Fase 0 dan Fase 1 selesai (4 Desember 2026):
+fixture bersama `scripts/wp-stub-fixture.php` (termasuk `$wpdb` palsu) dan kasus `hardening-core`, `client-ip`,
+`firewall-core`, `login-protection`, `otp-security`, `form-guard`, `hide-login-rewrite` (sisa skenario `hide-login`
+sudah dicakup `hide-login-routing`), `access-control`, `audit-log-masking`. Berikutnya: Fase 2.
 
 ## Kenapa
 
@@ -35,8 +38,9 @@ Modul tanpa satu pun panggilan dari `scripts/` saat ini:
   `wp_die` dan `wp_safe_redirect` yang melempar exception agar bisa di-assert, `$wpdb` palsu yang bisa diprogram,
   pengatur `$_SERVER`/`$_GET`/`$_POST`, dan `check($kondisi, $pesan)` dengan hitungan. Saat ini setiap file tes
   menulis stub sendiri; fixture ini mencegah duplikasi pada ±15 file baru.
-- **Pindahkan tes stub dari audit 2.7.80** (37 skrip, ±300 pemeriksaan, saat ini di scratchpad sesi). Ganti path lokal
-  (14 skrip) dengan `dirname(__DIR__)`, gunakan fixture bersama, dan pecah per modul sesuai fase di bawah.
+- **Tidak bisa lagi:** skrip audit 2.7.80 sudah terhapus dari scratchpad (dicek 4 Desember 2026); kasus di bawah ditulis ulang.
+- ~~**Pindahkan tes stub dari audit 2.7.80** (37 skrip, ±300 pemeriksaan, saat ini di scratchpad sesi). Ganti path lokal
+  (14 skrip) dengan `dirname(__DIR__)`, gunakan fixture bersama, dan pecah per modul sesuai fase di bawah.~~
 
 ## Fase 1: keamanan dan akses (prioritas tertinggi, ukuran M)
 

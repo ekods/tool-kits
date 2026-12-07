@@ -14,6 +14,10 @@ $options = array_merge(array('page_cache_enabled' => 1, 'page_cache_ttl' => 3600
 function tk_get_option($key, $default = null) { return $GLOBALS['options'][$key] ?? $default; }
 function tk_license_features_enabled() { return empty($GLOBALS['options']['unlicensed']); }
 function tk_license_verified_claims() { return tk_license_features_enabled() ? array('expires_at' => time() + 86400) : false; }
+if (!empty($fixture['woocommerce'])) {
+    function wc_get_product($id) { return null; }
+    function is_woocommerce() { return in_array($_SERVER['REQUEST_URI'], array('/shop/', '/product/sample/'), true); }
+}
 function wp_mkdir_p($dir) { return is_dir($dir) || mkdir($dir, 0755, true); }
 function trailingslashit($path) { return rtrim($path, '/') . '/'; }
 function is_multisite() { return false; }
@@ -47,10 +51,14 @@ if ($_SERVER['REQUEST_URI'] === '/json') { header('Content-Type: application/jso
 if ($_SERVER['REQUEST_URI'] === '/private') { header('Cache-Control: private, no-store'); }
 if ($_SERVER['REQUEST_URI'] === '/varies-cookie') { header('Vary: Cookie'); }
 if ($_SERVER['REQUEST_URI'] === '/purge') { tk_page_cache_purge(); }
+if ($_SERVER['REQUEST_URI'] === '/stock-update') { tk_page_cache_purge(false, true); }
 // Exercise both outside and inside buffer orderings used by themes/plugins.
 if (strpos($_SERVER['REQUEST_URI'], '/outer') === 0 || strpos($_SERVER['REQUEST_URI'], '/theme') === 0) { tk_csp_start_buffer(); }
 tk_page_cache_maybe_serve();
 tk_page_cache_start_buffer();
+if ($_SERVER['REQUEST_URI'] === '/homepage-with-products/') {
+    tk_page_cache_woocommerce_render_block('', array('blockName' => 'woocommerce/product-collection'));
+}
 if (strpos($_SERVER['REQUEST_URI'], '/inner') === 0) { tk_csp_start_buffer(); }
 http_response_code(200);
 if ($_SERVER['REQUEST_URI'] === '/json') { echo '{"ok":true}'; return; }

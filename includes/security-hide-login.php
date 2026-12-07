@@ -311,9 +311,10 @@ function tk_hide_login_save() {
     tk_update_option('hide_login_slug', $new_slug);
 
     // The rule registered on init still carries the previous slug; swap it before regenerating the rules.
+    // add_rewrite_rule() keeps rules whose target is not index.php (here wp-login.php) in non_wp_rules.
     global $wp_rewrite;
-    if ($old_slug !== '' && isset($wp_rewrite->extra_rules_top)) {
-        unset($wp_rewrite->extra_rules_top["^{$old_slug}/?$"]);
+    if ($old_slug !== '' && isset($wp_rewrite->non_wp_rules)) {
+        unset($wp_rewrite->non_wp_rules["^{$old_slug}/?$"]);
     }
     tk_hide_login_flush_rewrite($new_enabled === 1);
 

@@ -2,6 +2,7 @@
 if (!defined('ABSPATH')) { exit; }
 require_once __DIR__ . '/cache-runtime.php';
 require_once __DIR__ . '/cache-early.php';
+require_once __DIR__ . '/cache-woocommerce.php';
 
 function tk_cache_init() {
     $page_cache_enabled = (int) tk_get_option('page_cache_enabled', 0) === 1;
@@ -29,17 +30,19 @@ function tk_cache_init() {
         // HTML processor (minify starts at priority 1, inside this buffer).
         add_action('template_redirect', 'tk_page_cache_maybe_serve', 0);
         add_action('template_redirect', 'tk_page_cache_start_buffer', 0);
+        if (tk_page_cache_woocommerce_request_is_preserved()) { tk_page_cache_woocommerce_render_hooks(); }
     }
     add_action('save_post', 'tk_page_cache_purge_on_post_change', 10, 2);
-    add_action('deleted_post', 'tk_page_cache_purge_once');
+    add_action('transition_post_status', 'tk_page_cache_purge_on_post_status_change', 10, 2);
+    add_action('deleted_post', 'tk_page_cache_remove_files_once');
     add_action('transition_comment_status', 'tk_page_cache_purge_once');
     add_action('comment_post', 'tk_page_cache_purge_on_new_comment', 10, 2);
     add_action('edit_comment', 'tk_page_cache_purge_once');
-    add_action('deleted_comment', 'tk_page_cache_purge_once');
+    add_action('deleted_comment', 'tk_page_cache_remove_files_once');
     add_action('clean_post_cache', 'tk_page_cache_purge_on_post_change', 10, 2);
     // Stock changes during anonymous checkouts must still refresh product pages (WooCommerce).
     foreach (array('woocommerce_product_set_stock', 'woocommerce_variation_set_stock', 'woocommerce_product_set_stock_status', 'woocommerce_variation_set_stock_status') as $stock_hook) {
-        add_action($stock_hook, 'tk_page_cache_purge_on_content_change');
+        add_action($stock_hook, 'tk_page_cache_woocommerce_queue_purge', 10, 0);
     }
     add_action('added_post_meta', 'tk_page_cache_purge_on_meta_change', 10, 4);
     add_action('updated_post_meta', 'tk_page_cache_purge_on_meta_change', 10, 4);
@@ -47,11 +50,11 @@ function tk_cache_init() {
     add_action('added_term_meta', 'tk_page_cache_purge_on_content_change');
     add_action('updated_term_meta', 'tk_page_cache_purge_on_content_change');
     add_action('deleted_term_meta', 'tk_page_cache_purge_on_content_change');
-    add_action('set_object_terms', 'tk_page_cache_purge_on_content_change');
-    add_action('deleted_term_relationships', 'tk_page_cache_purge_on_content_change');
+    add_action('set_object_terms', 'tk_page_cache_purge_for_post_type');
+    add_action('deleted_term_relationships', 'tk_page_cache_purge_for_post_type');
     add_action('created_term', 'tk_page_cache_purge_on_content_change');
     add_action('edited_term', 'tk_page_cache_purge_on_content_change');
-    add_action('delete_term', 'tk_page_cache_purge_on_content_change');
+    add_action('delete_term', 'tk_page_cache_remove_files_once');
     add_action('wp_update_nav_menu', 'tk_page_cache_purge_on_content_change');
     add_action('customize_save_after', 'tk_page_cache_purge_on_content_change');
     add_action('switch_theme', 'tk_page_cache_purge_on_content_change');
@@ -546,9 +549,12 @@ function tk_page_cache_acquire_writer(): bool {
     $state = @fopen($dir . '/.generation', 'c+');
     if (!$state) { fclose($lock); return false; }
     if (!flock($state, LOCK_SH)) { fclose($state); fclose($lock); return false; }
-    $generation = stream_get_contents($state);
+    list($generation, $woocommerce_generation) = TK_Page_Cache_Runtime::generations((string) stream_get_contents($state));
     flock($state, LOCK_UN);
-    $tk_page_cache_writer = array('path' => $path, 'lock' => $lock, 'state' => $state, 'generation' => $generation, 'partial' => false);
+    $tk_page_cache_writer = array(
+        'path' => $path, 'lock' => $lock, 'state' => $state, 'generation' => $generation, 'partial' => false,
+        'woocommerce_generation' => $woocommerce_generation, 'woocommerce_independent' => tk_page_cache_woocommerce_can_preserve(),
+    );
     return true;
 }
 
@@ -594,14 +600,20 @@ function tk_page_cache_callback($html, $phase = PHP_OUTPUT_HANDLER_FINAL) {
         $state = $tk_page_cache_writer['state'];
         if (!flock($state, LOCK_SH)) { return $html; }
         rewind($state);
+        list($generation, $woocommerce_generation) = TK_Page_Cache_Runtime::generations((string) stream_get_contents($state));
         // A purge during rendering must prevent an old response repopulating cache.
-        if (stream_get_contents($state) === $tk_page_cache_writer['generation']) {
+        if ($generation === $tk_page_cache_writer['generation']
+            && ($tk_page_cache_writer['woocommerce_independent'] || $woocommerce_generation === $tk_page_cache_writer['woocommerce_generation'])) {
             $path = $tk_page_cache_writer['path'];
             $tmp = tempnam(dirname($path), '.page-');
             if ($tmp !== false) {
                 $written = @file_put_contents($tmp, $stored_html);
                 if ($written === strlen($stored_html) && @rename($tmp, $path)) {
-                    $meta = array('format' => TK_Page_Cache_Runtime::FORMAT, 'generation' => $tk_page_cache_writer['generation'], 'sha256' => hash('sha256', $stored_html), 'headers' => $headers);
+                    $meta = array(
+                        'format' => TK_Page_Cache_Runtime::FORMAT, 'generation' => $generation,
+                        'woocommerce_generation' => $woocommerce_generation, 'woocommerce_independent' => $tk_page_cache_writer['woocommerce_independent'],
+                        'sha256' => hash('sha256', $stored_html), 'headers' => $headers,
+                    );
                     // Readers reject a mismatched pair during publication.
                     tk_page_cache_early_atomic_write($path . '.meta.json', (string) json_encode($meta, JSON_UNESCAPED_SLASHES));
                 }
@@ -637,8 +649,9 @@ function tk_page_cache_gc(): int {
     return $deleted;
 }
 
-function tk_page_cache_purge() {
+function tk_page_cache_purge(bool $delete_files = true, bool $woocommerce_only = false) {
     $dir = tk_page_cache_dir();
+    $blog_id = function_exists('get_current_blog_id') ? get_current_blog_id() : 1;
     $deleted = 0;
 
     if (!is_dir($dir)) {
@@ -653,23 +666,30 @@ function tk_page_cache_purge() {
         if ($state) { fclose($state); }
         return array('files' => 0, 'bytes' => 0, 'deleted' => 0);
     }
-    ftruncate($state, 0);
-    fwrite($state, uniqid('', true));
-    fflush($state);
+    $pending = $GLOBALS['tk_page_cache_pending_blogs'][$blog_id] ?? null;
+    $delete_files = $delete_files || $pending === true;
+    $woocommerce_only = $woocommerce_only && !$delete_files && $pending !== false;
+    $generation = uniqid('', true);
+    if ($woocommerce_only) {
+        list($site_generation) = TK_Page_Cache_Runtime::generations((string) stream_get_contents($state));
+        $generation = $site_generation . "\n" . $generation;
+    }
+    $rotated = ftruncate($state, 0) && rewind($state) && fwrite($state, $generation) === strlen($generation) && fflush($state);
     $before = array('files' => 0, 'bytes' => 0);
-    $files = glob($dir . '/*.html');
-    if (is_array($files)) {
-        foreach ($files as $file) {
+    // Both cache readers reject earlier generations. Auto-invalidations can leave disk cleanup to the cache GC.
+    if ($delete_files || !$rotated || (!$woocommerce_only && (int) tk_get_option('page_cache_ttl', 3600) <= 0)) {
+        foreach (glob($dir . '/*.html') ?: array() as $file) {
             $before['files']++;
             $before['bytes'] += (int) @filesize($file);
             if (@unlink($file)) {
                 $deleted++;
             }
         }
+        foreach (glob($dir . '/*.html.meta.json') ?: array() as $meta_file) { @unlink($meta_file); }
     }
-    foreach (glob($dir . '/*.html.meta.json') ?: array() as $meta_file) { @unlink($meta_file); }
     flock($state, LOCK_UN);
     fclose($state);
+    unset($GLOBALS['tk_page_cache_pending_blogs'][$blog_id]);
 
     return array(
         'files' => isset($before['files']) ? (int) $before['files'] : 0,
@@ -692,7 +712,28 @@ function tk_page_cache_post_is_internal($post_id): bool {
 
 function tk_page_cache_purge_on_post_change($post_id = 0, $post = null) {
     if (tk_page_cache_post_is_internal($post_id)) { return; }
+    $type = $post->post_type ?? null;
+    if (!empty($post->post_password) && !in_array($type, array('shop_order', 'shop_order_refund'), true)) {
+        tk_page_cache_remove_files_once();
+        return;
+    }
+    tk_page_cache_purge_for_post_type($post_id, $type);
+}
+
+function tk_page_cache_purge_for_post_type($post_id, $type = null): void {
+    if (tk_page_cache_woocommerce_preserved_paths() && in_array($type ?? get_post_type($post_id),
+        array('product', 'product_variation', 'shop_order', 'shop_order_refund', 'shop_order_placehold'), true)) {
+        tk_page_cache_queue_purge(false, true);
+        return;
+    }
     tk_page_cache_purge_once();
+}
+
+function tk_page_cache_purge_on_post_status_change(string $new_status, string $old_status): void {
+    if ($new_status === $old_status) { return; }
+    if (!empty(get_post_status_object($old_status)->public) && empty(get_post_status_object($new_status)->public)) {
+        tk_page_cache_remove_files_once();
+    }
 }
 
 // Spam and held comments are not shown; approving them later fires transition_comment_status.
@@ -707,14 +748,23 @@ function tk_page_cache_purge_on_meta_change($meta_id, $post_id, $meta_key, $valu
         return;
     }
     if (tk_page_cache_post_is_internal($post_id)) { return; }
+    if (in_array($meta_key, array('_stock', '_stock_status'), true) && function_exists('wc_get_product')
+        && in_array(get_post_type($post_id), array('product', 'product_variation'), true)) {
+        tk_page_cache_woocommerce_queue_purge();
+        return;
+    }
     // Meta written during visitor requests or cron is bookkeeping (view counters, stats); purging on it emptied
     // the cache on every uncached view. Cached pages still expire on their TTL.
     if (!apply_filters('tk_page_cache_purge_for_meta_change', tk_page_cache_request_can_purge(), $meta_key, $post_id)) { return; }
-    tk_page_cache_purge_once();
+    tk_page_cache_purge_for_post_type($post_id);
 }
 
 function tk_page_cache_purge_on_updated_option($option, $old_value, $new_value) {
     if ($option === 'tk_options' && is_array($old_value) && is_array($new_value)) {
+        if (($old_value['page_cache_woocommerce_independent_paths'] ?? '') !== ($new_value['page_cache_woocommerce_independent_paths'] ?? '')) {
+            tk_page_cache_purge_once();
+            return;
+        }
         // Audit results are admin-only data, not changes to rendered page content.
         $reports = array(
             'seo_geo_audit_report', 'seo_content_audit_report', 'seo_canonical_audit_report',
@@ -753,12 +803,22 @@ function tk_page_cache_purge_on_option_change($option) {
 }
 
 function tk_page_cache_purge_once() {
+    tk_page_cache_queue_purge(false);
+}
+
+function tk_page_cache_remove_files_once(): void {
+    tk_page_cache_queue_purge(true);
+}
+
+function tk_page_cache_queue_purge(bool $delete_files, bool $woocommerce_only = false): void {
     if (!tk_cache_page_enabled()) { return; }
     global $tk_page_cache_pending_blogs;
     $blog_id = function_exists('get_current_blog_id') ? get_current_blog_id() : 1;
-    if (!empty($tk_page_cache_pending_blogs[$blog_id])) { return; }
+    $pending = $tk_page_cache_pending_blogs[$blog_id] ?? null;
+    $scope = $delete_files ? true : ($woocommerce_only ? 'woocommerce' : false);
+    if ($pending === true || ($pending === false && $scope === 'woocommerce')) { return; }
     $first = empty($tk_page_cache_pending_blogs);
-    $tk_page_cache_pending_blogs[$blog_id] = true;
+    $tk_page_cache_pending_blogs[$blog_id] = $scope;
     // Defer until all content and metadata updates in this request are complete.
     if ($first) { add_action('shutdown', 'tk_page_cache_flush_pending', PHP_INT_MAX); }
 }
@@ -767,10 +827,10 @@ function tk_page_cache_flush_pending() {
     global $tk_page_cache_pending_blogs;
     $blogs = (array) $tk_page_cache_pending_blogs;
     $tk_page_cache_pending_blogs = array();
-    foreach (array_keys($blogs) as $blog_id) {
+    foreach ($blogs as $blog_id => $scope) {
         $switched = function_exists('get_current_blog_id') && get_current_blog_id() !== $blog_id;
         if ($switched) { switch_to_blog($blog_id); }
-        try { tk_page_cache_purge(); }
+        try { tk_page_cache_purge($scope === true, $scope === 'woocommerce'); }
         finally { if ($switched) { restore_current_blog(); } }
     }
 }
@@ -857,6 +917,10 @@ function tk_cache_save() {
     $settings['page_cache_enabled'] = $page_cache_enabled;
     $settings['page_cache_ttl'] = max(0, (int) tk_post('page_cache_ttl', 3600));
     $settings['page_cache_exclude_paths'] = (string) tk_post('page_cache_exclude_paths', "/wp-login.php\n/wp-admin\n");
+    $woocommerce_paths = tk_post('page_cache_woocommerce_independent_paths', null);
+    if (is_string($woocommerce_paths)) {
+        $settings['page_cache_woocommerce_independent_paths'] = implode("\n", tk_page_cache_woocommerce_paths($woocommerce_paths));
+    }
     if (isset($_POST['page_cache_preload_urls'])) {
         $settings['page_cache_preload_urls'] = (string) tk_post('page_cache_preload_urls', '');
     }
@@ -1377,6 +1441,15 @@ function tk_render_cache_page() {
                                 <label style="display:block; font-weight:600; margin-bottom:8px;">Exclude Paths</label>
                                 <textarea name="page_cache_exclude_paths" rows="3" class="large-text" style="width:100%; border-radius:8px;"><?php echo esc_textarea((string) tk_get_option('page_cache_exclude_paths', "/wp-login.php\n/wp-admin\n")); ?></textarea>
                             </div>
+                            <?php if (function_exists('wc_get_product')) : ?>
+                                <div class="tk-control-row">
+                                    <div class="tk-control-info">
+                                        <label for="tk-cache-woocommerce-independent-paths">Keep cached during WooCommerce updates</label>
+                                        <p class="description" id="tk-cache-woocommerce-independent-help">Enter one exact path per line, such as /about/. Only list pages free of product, stock, and order information, including in shared headers, footers, and widgets. Leave blank to refresh the whole page cache on WooCommerce updates.</p>
+                                    </div>
+                                    <textarea id="tk-cache-woocommerce-independent-paths" name="page_cache_woocommerce_independent_paths" rows="3" class="large-text" aria-describedby="tk-cache-woocommerce-independent-help"><?php echo esc_textarea((string) tk_get_option('page_cache_woocommerce_independent_paths', '')); ?></textarea>
+                                </div>
+                            <?php endif; ?>
                         </div>
 
                         <div style="margin-top:24px; padding-top:20px; border-top:1px solid var(--tk-border-soft); display:flex; gap:10px;">

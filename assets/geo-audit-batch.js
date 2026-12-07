@@ -56,14 +56,15 @@
             progress.max = session.total;
             while (!stopping) {
                 showStatus('Checking ' + (progress.value + 1) + '/' + session.total + '...');
-                var data = await request('tk_geo_batch_step', { token: session.token });
+                var data = await request('tk_geo_batch_step', { token: session.token, batch: '1' });
                 progress.value = data.checked;
-                if (data.item) {
+                var batchItems = data.items || (data.item ? [data.item] : []);
+                batchItems.forEach(function (item) {
                     var row = document.createElement('li');
-                    row.textContent = data.item.url + ' — ' + (data.item.score === null ? 'Not verified: ' + data.item.issues.join('; ') : data.item.score + '/100');
+                    row.textContent = item.url + ' — ' + (item.score === null ? 'Not verified: ' + item.issues.join('; ') : item.score + '/100');
                     row.style.overflowWrap = 'anywhere';
                     results.appendChild(row);
-                }
+                });
                 if (data.done) {
                     showStatus('Completed: ' + data.checked + '/' + data.total + '. Refreshing report...');
                     var reportUrl = new URL(window.location.href);
@@ -114,7 +115,7 @@
     if (reportAll) { reportAll.addEventListener('change', function () {
         document.querySelectorAll('.tk-geo-report-target').forEach(function (input) { input.checked = reportAll.checked; });
     }); }
-    stop.addEventListener('click', function () { stopping = true; stop.disabled = true; showStatus('Stopping after the current URL...'); });
+    stop.addEventListener('click', function () { stopping = true; stop.disabled = true; showStatus('Stopping after the current request...'); });
     root.querySelector('.tk-geo-select-all').addEventListener('change', function (event) {
         root.querySelectorAll('.tk-geo-target').forEach(function (input) { input.checked = event.target.checked; });
     });

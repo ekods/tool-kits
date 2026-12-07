@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.7.97
+Stable tag: 2.7.98
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -84,6 +84,9 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.7.98 =
+- Move the frontend license notice to a fixed bottom-right position with a frosted-glass (blurred translucent) style.
 
 = 2.7.97 =
 - Pause Tool Kits features, page caching, Redis and background jobs when the plugin is deactivated or the license is invalid. Keep saved settings and queue progress so features resume after activation and license verification.

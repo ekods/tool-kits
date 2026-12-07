@@ -22,7 +22,10 @@ function esc_url_raw($url, $schemes = array()) { return $url; }
 function esc_url($url) { return htmlspecialchars($url, ENT_QUOTES); }
 function esc_attr($value) { return htmlspecialchars($value, ENT_QUOTES); }
 function tk_get_option($key, $default = null) { return $GLOBALS['options'][$key] ?? $default; }
-function tk_update_option($key, $value) { $GLOBALS['options'][$key] = $value; }
+function tk_update_option($key, $value) {
+    $GLOBALS['options'][$key] = $value;
+    $GLOBALS['writes'][] = $key;
+}
 function tk_seo_tools_enabled() { return $GLOBALS['tools']; }
 function tk_seo_post_feature_enabled($feature, $id) { return $GLOBALS['content_enabled']; }
 function tk_license_features_enabled() { return $GLOBALS['licensed']; }
@@ -245,6 +248,13 @@ $_POST = array('nonce' => 'valid', 'operation' => 'discover', 'page' => 1);
 $request_count = count($requests); $purge_count = $purged; $reply = ajax_indexing();
 verify_indexing($reply->success && count($reply->data['urls']) === 102 && count($requests) === $request_count && $purged === $purge_count, 'Discovery requires URL input, HTTP probes or cache purging');
 verify_indexing($options['seo_indexability_report'] === array(), 'New website scan retained stale results');
+$_POST = array('nonce' => 'valid', 'operation' => 'scan_batch', 'urls' => array($url, 'https://site.example/content-100/'));
+$writes = array(); $reply = ajax_indexing();
+verify_indexing($reply->success && $reply->data['checked'] === 2 && array_column($reply->data['items'], 'url') === $_POST['urls'], 'Batch did not return both URL results');
+verify_indexing($writes === array('seo_indexability_report') && count($options['seo_indexability_report']) === 2, 'Batch did not persist the report once');
+$_POST['urls'][] = 'https://outside.example/page/';
+$before = count($requests);
+verify_indexing(!ajax_indexing()->success && count($requests) === $before, 'Batch accepted a URL outside this site');
 $discovery_types = array();
 verify_indexing(tk_seo_indexability_discover(2)['urls'] === array() && !tk_seo_indexability_discover(2)['has_more'], 'Empty website discovery did not terminate');
 $admin = false;
