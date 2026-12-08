@@ -129,6 +129,11 @@ const cases = [
     "source": ["<?php", "require __DIR__ . '/smtp-auth-regression.php';"]
   },
   {
+    "name": "smtp-transport",
+    "runtime": "php",
+    "source": ["<?php", "require __DIR__ . '/smtp-transport-regression.php';"]
+  },
+  {
     "name": "geo-fix-summary",
     "runtime": "php",
     "source": ["<?php", "require __DIR__ . '/geo-fix-summary-regression.php';"]

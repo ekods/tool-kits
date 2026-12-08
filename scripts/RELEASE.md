@@ -1,3 +1,7 @@
+## Tool Kits 2.7.99
+
+SMTP test email and connection checks flag STARTTLS or plaintext on port 465 before opening a connection. Use SSL (implicit TLS) on port 465. Connection checks stop after login. The test log records SMTP acceptance, the transport used, queue IDs and redacted diagnostics. SMTP stays in use when later hooks change the transport or the configured host is empty, so an incomplete configuration fails visibly.
+
 ## Tool Kits 2.7.98
 
 The frontend license notice shown to signed-in users while the license is inactive is

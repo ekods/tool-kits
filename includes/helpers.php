@@ -2087,7 +2087,8 @@ function tk_toolkits_audit_log_option_change($key, $old, $new): void {
         return;
     }
     // License/heartbeat bookkeeping is written by the plugin, not by an administrator.
-    if ((strpos((string) $key, 'license_') === 0 && $key !== 'license_key') || strpos((string) $key, 'heartbeat_last_') === 0) {
+    // smtp_last_transport is the SMTP module's record of the latest email, refreshed by sends, not a setting.
+    if ((strpos((string) $key, 'license_') === 0 && $key !== 'license_key') || strpos((string) $key, 'heartbeat_last_') === 0 || $key === 'smtp_last_transport') {
         return;
     }
     if ($old === $new) {

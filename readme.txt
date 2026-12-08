@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.7.98
+Stable tag: 2.7.99
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -84,6 +84,12 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.7.99 =
+- Catch incompatible encryption on SMTP port 465 before sending a test email or checking the connection. Select SSL (implicit TLS) for port 465, or use STARTTLS on port 587 if your provider supports it.
+- Add an SMTP connection check that verifies connection and authentication without sending a message.
+- Report the transport WordPress actually used, distinguish SMTP acceptance from delivery, and show queue IDs and credential-redacted diagnostics when available.
+- Prevent silent fallback to PHP mail() when SMTP is enabled without a host, and restore SMTP settings when a later mail hook changes the transport.
 
 = 2.7.98 =
 - Move the frontend license notice to a fixed bottom-right position with a frosted-glass (blurred translucent) style.

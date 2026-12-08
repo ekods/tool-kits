@@ -47,8 +47,9 @@ class TK_SMTP_Log_List_Table extends WP_List_Table {
         $entry_message = isset($entry['message']) ? (string) $entry['message'] : '';
         $entry_reason = isset($entry['reason']) ? (string) $entry['reason'] : '';
         $entry_details = isset($entry['details']) && is_array($entry['details']) ? $entry['details'] : array();
-        $status_class = $entry_status === 'success' ? 'tk-on' : ($entry_status === 'fail' ? 'tk-warn' : '');
-        $status_label = ucfirst($entry_status);
+        $status_class = tk_smtp_status_is_ok($entry_status) ? 'tk-on' : 'tk-warn';
+        $status_label = tk_smtp_status_label($entry_status);
+        $entry_transcript = isset($entry['transcript']) && is_array($entry['transcript']) ? $entry['transcript'] : array();
         ob_start();
         switch ($column_name) {
             case 'time': ?>
@@ -71,11 +72,17 @@ class TK_SMTP_Log_List_Table extends WP_List_Table {
             case 'details': ?>
                 <?php
                 $details_formatted = tk_smtp_test_log_get_details_array($entry_details);
+                // Prefer what PHPMailer actually used; older entries only have the saved settings.
+                $has_runtime = isset($entry_details['runtime_mailer']) && $entry_details['runtime_mailer'] !== '';
                 $details_summary = trim(implode(' · ', array_filter(array(
-                    trim((string) ($entry_details['smtp_host'] ?? '') . (!empty($entry_details['smtp_port']) ? ':' . $entry_details['smtp_port'] : ''), ':'),
-                    strtoupper((string) ($entry_details['smtp_secure'] ?? '')),
+                    $has_runtime ? 'Mailer=' . $entry_details['runtime_mailer'] : '',
+                    $has_runtime
+                        ? trim((string) ($entry_details['runtime_host'] ?? '') . (!empty($entry_details['runtime_port']) ? ':' . $entry_details['runtime_port'] : ''), ':')
+                        : trim((string) ($entry_details['smtp_host'] ?? '') . (!empty($entry_details['smtp_port']) ? ':' . $entry_details['smtp_port'] : ''), ':'),
+                    strtoupper((string) ($has_runtime ? ($entry_details['runtime_secure'] ?? '') : ($entry_details['smtp_secure'] ?? ''))),
                     (string) ($entry_details['smtp_auth_method'] ?? ''),
                     !empty($entry_details['smtp_user']) ? (string) $entry_details['smtp_user'] : ((($entry_details['smtp_auth'] ?? '') === 'on') ? 'no user' : ''),
+                    !empty($entry_details['queue_id']) ? 'queue ' . $entry_details['queue_id'] : '',
                 ))));
                 ?>
                 <?php if (!empty($details_formatted)) : ?>
@@ -88,6 +95,12 @@ class TK_SMTP_Log_List_Table extends WP_List_Table {
                             <?php endforeach; ?>
                         </dl>
                     </details>
+                    <?php if (!empty($entry_transcript)) : ?>
+                        <details class="tk-smtp-log-details">
+                            <summary>SMTP conversation</summary>
+                            <pre style="white-space:pre-wrap; overflow-wrap:anywhere; max-height:260px; overflow:auto; margin:6px 0 0; padding:8px 10px; font-size:11px; background:var(--tk-bg-soft); border:1px solid var(--tk-border-soft); border-radius:var(--tk-radius-md);"><?php echo esc_html(implode("\n", array_map('strval', $entry_transcript))); ?></pre>
+                        </details>
+                    <?php endif; ?>
                 <?php else : ?>
                     <span style="color:#94a3b8;">&mdash;</span>
                 <?php endif; ?>

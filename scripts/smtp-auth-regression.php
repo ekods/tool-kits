@@ -39,7 +39,7 @@ class WP_Error {
 class FakeMailer {
     public $Host = ''; public $Port = 0; public $SMTPSecure = ''; public $SMTPAutoTLS = false; public $SMTPAuth = false;
     public $Username = ''; public $Password = ''; public $AuthType = ''; public $From = 'site@example.test'; public $FromName = '';
-    public $Sender = ''; public $Mailer = 'mail'; public $oauth = null;
+    public $Sender = ''; public $Mailer = 'mail'; public $Timeout = 300; public $oauth = null;
     public function isSMTP() { $this->Mailer = 'smtp'; }
     public function setFrom($address, $name = '', $auto = true) { $this->From = $address; }
     public function addReplyTo($address, $name = '') {}
