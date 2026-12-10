@@ -2204,7 +2204,14 @@ function tk_toolkits_guard(): void {
     if (in_array($action, tk_toolkits_license_setup_actions(), true) || ($page === 'tool-kits-access' && !$is_toolkits_action)) {
         return;
     }
-    if (!tk_license_is_valid()) {
+    $database_actions = array(
+        'tk_db_export', 'tk_db_run_replace', 'tk_db_download_temp_export', 'tk_db_local_prod',
+        'tk_db_export_local_prod', 'tk_db_change_prefix', 'tk_db_import', 'tk_db_live_replace',
+        'tk_db_cleanup_run', 'tk_db_cleanup_job', 'tk_db_autoload_disable',
+    );
+    $is_database_request = $page === 'tool-kits-db' || in_array($action, $database_actions, true);
+    // Database Tools stay usable before the license is activated.
+    if (!tk_license_is_valid() && !$is_database_request) {
         $detail = (string) tk_get_option('license_message', '') ?: 'License invalid.';
         $message = '<h1>License Required</h1><p>' . esc_html($detail) . '</p><p><a href="' . esc_url(admin_url('admin.php?page=tool-kits-access')) . '">Open License Settings</a></p>';
         if (!$is_toolkits_action) {
@@ -2214,12 +2221,7 @@ function tk_toolkits_guard(): void {
         }
         wp_die($message, 'Tool Kits', array('response' => 403));
     }
-    $database_actions = array(
-        'tk_db_export', 'tk_db_run_replace', 'tk_db_download_temp_export', 'tk_db_local_prod',
-        'tk_db_export_local_prod', 'tk_db_change_prefix', 'tk_db_import', 'tk_db_live_replace',
-        'tk_db_cleanup_run', 'tk_db_cleanup_job',
-    );
-    if ($page !== 'tool-kits-db' && !in_array($action, $database_actions, true) && tk_heartbeat_auth_key() === '') {
+    if (!$is_database_request && tk_heartbeat_auth_key() === '') {
         $message = '<h1>Collector Token Required</h1><p>Please set the collector token in Tool Kits Access.</p><p><a href="' . esc_url(admin_url('admin.php?page=tool-kits-access')) . '">Open Tool Kits Access</a></p>';
         wp_die($message, 'Tool Kits', array('response' => 403));
     }

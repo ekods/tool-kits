@@ -1,3 +1,18 @@
+## Tool Kits 2.8.0
+
+Database Tools are available before the license is activated. Without an active
+license, the Tool Kits menu shows Access & License and Database Tools; the
+Database Tools page and its actions (export, import, migration, search & replace,
+prefix change, cleanup, autoload disable) pass the license guard and no longer
+need a collector token. Other pages and features still require an active license.
+The cleanup module's revision cap (5, only when WordPress has no limit of its own)
+also applies on unlicensed sites.
+
+No option or database migration.
+
+Validation: PHP lint and release metadata check. Not checked on a live WordPress
+install.
+
 ## Tool Kits 2.7.99
 
 SMTP test email and connection checks flag STARTTLS or plaintext on port 465 before opening a connection. Use SSL (implicit TLS) on port 465. Connection checks stop after login. The test log records SMTP acceptance, the transport used, queue IDs and redacted diagnostics. SMTP stays in use when later hooks change the transport or the configured host is empty, so an incomplete configuration fails visibly.

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Tool Kits
  * Description: Admin toolkit: DB migrate/export, DB cleanup, and security modules (hide login, captcha, antispam contact, rate limit, login log, hardening).
- * Version: 2.7.99
+ * Version: 2.8.0
  * Requires PHP: 7.4
  * GitHub Plugin URI: https://github.com/ekods/tool-kits
  * Update URI: https://github.com/ekods/tool-kits
@@ -31,7 +31,7 @@ if (version_compare(PHP_VERSION, TK_MINIMUM_PHP, '<')) {
     return;
 }
 
-define('TK_VERSION', '2.7.99');
+define('TK_VERSION', '2.8.0');
 define('TK_PATH', plugin_dir_path(__FILE__));
 define('TK_URL', plugin_dir_url(__FILE__));
 define('TK_SLUG', 'tool-kits');
@@ -231,6 +231,10 @@ add_action('plugins_loaded', function() {
     if (!tk_license_features_enabled()) {
         add_action('template_redirect', 'tk_license_frontend_notice_init');
         tk_runtime_suspend_unlicensed();
+        // Database Tools stay usable before the license is activated.
+        foreach (array('tk_db_migrate_init', 'tk_db_cleanup_init') as $init_func) {
+            if (function_exists($init_func)) { $init_func(); }
+        }
         return;
     }
 

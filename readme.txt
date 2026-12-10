@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.7.99
+Stable tag: 2.8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -84,6 +84,9 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.8.0 =
+- Show Database Tools (export, import, migration, search & replace, prefix change and cleanup) while the license is not yet active. Other Tool Kits features still require an active license.
 
 = 2.7.99 =
 - Catch incompatible encryption on SMTP port 465 before sending a test email or checking the connection. Select SSL (implicit TLS) for port 465, or use STARTTLS on port 587 if your provider supports it.

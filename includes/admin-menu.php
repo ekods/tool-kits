@@ -113,6 +113,7 @@ function tk_register_admin_menus() {
             3
         );
         add_submenu_page('tool-kits', __('Access & License', 'tool-kits'), __('Access & License', 'tool-kits'), tk_toolkits_capability(), 'tool-kits-access', 'tk_render_toolkits_access_page');
+        add_submenu_page('tool-kits', __('Database Tools', 'tool-kits'), __('Database Tools', 'tool-kits'), tk_toolkits_capability(), 'tool-kits-db', 'tk_render_db_tools_page');
     }
     if ($license_valid && tk_get_option('hide_toolkits_menu', 0)) {
         remove_menu_page('tool-kits');
