@@ -1287,14 +1287,27 @@ function tk_db_import_handler() {
         exit;
     }
 
-    // finfo reports SQL dumps as text/plain; WordPress rejects text/plain files mapped to any other type.
-    $mimes = array(
-        'sql' => 'text/plain',
-        'gz' => 'application/gzip',
-    );
+    // WordPress maps .gz to application/x-gzip while finfo reports application/gzip, so its own
+    // type check rejects every .sql.gz. Check the extension and content here instead.
+    $original_name = strtolower(isset($file['name']) ? (string) $file['name'] : '');
+    $is_gz_upload = substr($original_name, -7) === '.sql.gz';
+    $head = (string) @file_get_contents(isset($file['tmp_name']) ? (string) $file['tmp_name'] : '', false, null, 0, 8192);
+    $valid_upload = $is_gz_upload
+        ? strncmp($head, "\x1f\x8b", 2) === 0
+        : substr($original_name, -4) === '.sql' && $head !== '' && strpos($head, "\0") === false;
+    if (!$valid_upload) {
+        wp_safe_redirect(add_query_arg(array(
+            'page' => 'tool-kits-db',
+            'tk_tab' => 'import-db',
+            'tk_import_status' => 'fail',
+            'tk_import_msg' => 'Upload a valid .sql or .sql.gz file.',
+        ), admin_url('admin.php')));
+        exit;
+    }
     $uploaded = wp_handle_upload($file, array(
         'test_form' => false,
-        'mimes' => $mimes,
+        'test_type' => false,
+        'mimes' => array('sql' => 'text/plain', 'gz' => 'application/gzip'),
     ));
     if (isset($uploaded['error'])) {
         wp_safe_redirect(add_query_arg(array(

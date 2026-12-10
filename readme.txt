@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.8.0
+Stable tag: 2.8.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -84,6 +84,9 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.8.1 =
+- Fix Database Tools import rejecting every .sql.gz file with "Sorry, you are not allowed to upload this file type". Uploads are now checked by extension and content: .sql.gz must be gzip data and .sql must be text.
 
 = 2.8.0 =
 - Show Database Tools (export, import, migration, search & replace, prefix change and cleanup) while the license is not yet active. Other Tool Kits features still require an active license.

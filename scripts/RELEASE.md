@@ -1,3 +1,18 @@
+## Tool Kits 2.8.1
+
+Database Tools import accepts .sql.gz files again. WordPress maps .gz to
+application/x-gzip while PHP's fileinfo reports application/gzip, so WordPress's
+upload type check rejected every .sql.gz with "Sorry, you are not allowed to upload
+this file type". The import now skips that check and validates the upload itself:
+a .sql.gz must start with the gzip signature, a .sql must have no NUL bytes in its
+first 8 KB. Anything else is rejected with "Upload a valid .sql or .sql.gz file."
+Size limit, admin capability and nonce checks are unchanged.
+
+No option or database migration.
+
+Validation: PHP lint, release metadata check, and the gzip signature check against a
+real Tool Kits export. Not exercised as an upload on a live WordPress install.
+
 ## Tool Kits 2.8.0
 
 Database Tools are available before the license is activated. Without an active
