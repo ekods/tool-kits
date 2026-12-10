@@ -318,11 +318,17 @@ function tk_hide_login_save() {
     }
     tk_hide_login_flush_rewrite($new_enabled === 1);
 
+    $settings_url = add_query_arg(array('page' => 'tool-kits-security-hide-login', 'tk_saved' => 1), admin_url('admin.php'));
+
     if ($old_enabled !== $new_enabled || $old_slug !== $new_slug) {
         tk_invalidate_all_user_sessions();
+        // The current admin is logged out too, and wp-admin now answers 404 to anonymous visitors.
+        $login_url = ($new_enabled === 1 && $new_slug !== '') ? tk_hide_login_custom_url() : home_url('/wp-login.php');
+        wp_redirect(add_query_arg(array('redirect_to' => rawurlencode($settings_url)), $login_url));
+        exit;
     }
 
-    wp_redirect(add_query_arg(array('page' => 'tool-kits-security-hide-login', 'tk_saved' => 1), admin_url('admin.php')));
+    wp_redirect($settings_url);
     exit;
 }
 

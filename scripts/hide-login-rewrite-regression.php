@@ -49,11 +49,13 @@ function init_request(): void {
     tk_hide_login_rewrite();
 }
 
-function save_hide_login(array $fields): void {
+function save_hide_login(array $fields): string {
     $GLOBALS['wp_stub']['is_admin'] = true;
     $GLOBALS['wp_stub']['user'] = array('logged_in' => true, 'admin' => true, 'caps' => array());
     wp_stub_request(array('REQUEST_METHOD' => 'POST'), array(), $fields + array('action' => 'tk_hide_login_save', '_wpnonce' => 'nonce-tk_hide_login_save'));
-    check(wp_stub_catch('tk_hide_login_save') instanceof WpStubRedirect, 'Saving Hide Login must redirect');
+    $redirect = wp_stub_catch('tk_hide_login_save');
+    check($redirect instanceof WpStubRedirect, 'Saving Hide Login must redirect');
+    return $redirect instanceof WpStubRedirect ? $redirect->location : '';
 }
 
 function written_rules(): array { $flushed = $GLOBALS['wp_rewrite']->flushed; return $flushed ? end($flushed) : array(); }
@@ -70,7 +72,8 @@ check($GLOBALS['wp_rewrite']->non_wp_rules === array(), 'Init must not add a rul
 // 2. Changing the slug writes the new rule and drops the old one.
 hide_settings(array('hide_login_enabled' => 1, 'hide_login_slug' => 'staff-door'));
 init_request();
-save_hide_login(array('enabled' => '1', 'slug' => 'New Door!'));
+$location = save_hide_login(array('enabled' => '1', 'slug' => 'New Door!'));
+check(strpos($location, 'https://site.example/new-door/?redirect_to=') === 0, 'A slug change logs the admin out, so the save must send them to the new login URL');
 check(tk_get_option('hide_login_slug') === 'new-door', 'The slug must be sanitized on save');
 check(isset(written_rules()[rule('new-door')]), 'The flushed rules must contain the new slug');
 check(!isset(written_rules()[rule('staff-door')]), 'The flushed rules must not keep the old slug');
@@ -79,7 +82,8 @@ check(WP_Session_Tokens::$destroyed === 1, 'Changing the slug must log everyone 
 // 3. Turning Hide Login off and on.
 hide_settings(array('hide_login_enabled' => 1, 'hide_login_slug' => 'staff-door'));
 init_request();
-save_hide_login(array('slug' => 'staff-door'));
+$location = save_hide_login(array('slug' => 'staff-door'));
+check(strpos($location, 'https://site.example/wp-login.php?redirect_to=') === 0, 'Turning Hide Login off must send the admin to wp-login.php');
 check(written_rules() === array() && tk_get_option('hide_login_enabled') === 0, 'Turning Hide Login off must remove the slug rule');
 check(WP_Session_Tokens::$destroyed === 1, 'Turning Hide Login off must log everyone out');
 hide_settings(array('hide_login_enabled' => 0, 'hide_login_slug' => 'staff-door'));
@@ -90,7 +94,8 @@ check(isset(written_rules()[rule('staff-door')]) && count(written_rules()) === 1
 // 4. Saving without changes keeps sessions.
 hide_settings(array('hide_login_enabled' => 1, 'hide_login_slug' => 'staff-door'));
 init_request();
-save_hide_login(array('enabled' => '1', 'slug' => 'staff-door'));
+$location = save_hide_login(array('enabled' => '1', 'slug' => 'staff-door'));
+check(strpos($location, 'https://site.example/wp-admin/admin.php?') === 0, 'Saving unchanged settings must return to the settings page');
 check(WP_Session_Tokens::$destroyed === 0 && isset(written_rules()[rule('staff-door')]), 'Saving unchanged settings must keep sessions and the rule');
 $GLOBALS['wp_stub']['user']['admin'] = false;
 wp_stub_request(array('REQUEST_METHOD' => 'POST'), array(), array('enabled' => '1', 'slug' => 'stolen', '_wpnonce' => 'nonce-tk_hide_login_save'));

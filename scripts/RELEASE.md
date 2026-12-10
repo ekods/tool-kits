@@ -1,3 +1,19 @@
+## Tool Kits 2.8.2
+
+Saving Hide Login no longer ends on "Not found.". A change to the slug, or turning
+Hide Login on or off, logs every user out, including the admin who saved it. The
+save then redirected to the Hide Login settings in wp-admin, which Hide Login
+answers with 404 for visitors who are not logged in. Such a save now redirects to the
+new login URL (wp-login.php when Hide Login was turned off), with redirect_to set
+to the Hide Login settings page. A save that changes nothing still returns to the
+settings page directly.
+
+No option or database migration.
+
+Validation: PHP lint, release metadata check, Hide Login regression scripts
+(hide-login, hide-login-rewrite with new redirect checks, hide-login-defaults). Not
+exercised on a live WordPress install.
+
 ## Tool Kits 2.8.1
 
 Database Tools import accepts .sql.gz files again. WordPress maps .gz to

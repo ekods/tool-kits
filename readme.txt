@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.8.1
+Stable tag: 2.8.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -84,6 +84,9 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.8.2 =
+- Fix "Not found." after saving Hide Login with a new slug or after turning it on or off. Saving logs every user out, so Tool Kits now sends you to the new login URL and back to the Hide Login settings after you log in.
 
 = 2.8.1 =
 - Fix Database Tools import rejecting every .sql.gz file with "Sorry, you are not allowed to upload this file type". Uploads are now checked by extension and content: .sql.gz must be gzip data and .sql must be text.
