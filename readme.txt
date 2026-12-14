@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.8.2
+Stable tag: 2.8.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -84,6 +84,13 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.8.4 =
+- On the custom Hide Login URL, select Continue to check your username or email before entering a password. Editing the username clears and hides the password. You can enable this step on wp-login.php under Hide Login. Without JavaScript, WordPress displays its standard login form.
+- Bind username checks to the browser that opened the login form. Reject malformed identifiers and cross-site checks before account lookup.
+- Limit username-first login to 8 username checks and 8 password submissions per IP, plus 5 password checks per account, per fixed 5-minute window. Successful attempts count too. Password limits apply even without JavaScript and when optional IP protection is off. Existing stricter limits still apply.
+- Avoid PHP 8.5 and newer deprecation warnings when generating CAPTCHA images.
+- Anyone with the login URL can tell whether a username or email is registered when this step is enabled. Select Off under Hide Login to disable the step. Reload any login tabs opened before updating.
 
 = 2.8.2 =
 - Fix "Not found." after saving Hide Login with a new slug or after turning it on or off. Saving logs every user out, so Tool Kits now sends you to the new login URL and back to the Hide Login settings after you log in.

@@ -337,6 +337,14 @@ function tk_form_guard_bootstrap(): void {
         tk_form_guard_deny('ip_blocked', 429);
     }
 
+    // This login action has its own mandatory counter. Don't also count it as a
+    // contact form or reject registered email addresses based on spam heuristics.
+    if ($context === 'frontend' && !isset($_GET['key']) && !isset($_GET['checkemail'])
+        && ($_POST['action'] ?? '') === 'tk_check_username'
+        && ($_REQUEST['action'] ?? '') === 'tk_check_username' && tk_login_username_first_enabled()) {
+        return;
+    }
+
     if (tk_form_guard_rate_limit_exceeded($context)) {
         tk_form_guard_deny('public_post_rate_limit:' . $context, 429);
     }

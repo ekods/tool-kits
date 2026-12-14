@@ -6,6 +6,10 @@ function tk_hide_login_init() {
     add_action('login_init', 'tk_hide_login_prepare_request', -1);
     add_action('init', 'tk_hide_login_rewrite');
     add_action('login_init', 'tk_hide_login_block_login');
+    add_action('login_init', 'tk_login_protect_password', 20);
+    add_action('login_form_login', 'tk_login_prepare_browser');
+    add_action('login_enqueue_scripts', 'tk_login_username_assets');
+    add_action('login_form_tk_check_username', 'tk_login_check_username');
     add_action('admin_init', 'tk_hide_login_block_admin', 1);
     // wp-admin/admin.php calls auth_redirect() before admin_init, which would redirect to the secret slug.
     add_action('init', 'tk_hide_login_block_admin_early', 0);
@@ -18,6 +22,115 @@ function tk_hide_login_init() {
     add_filter('site_url', 'tk_hide_login_filter_site_url', 10, 4);
     add_filter('network_site_url', 'tk_hide_login_filter_network_site_url', 10, 3);
     add_action('login_head', 'tk_hide_login_referrer_meta', 0);
+}
+
+function tk_login_username_first_enabled(): bool {
+    $mode = tk_get_option('login_username_first', 'hidden');
+    $path = (string) wp_parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
+    if (tk_get_option('hide_login_enabled')) {
+        return $mode !== 'off' && tk_hide_login_is_slug_path($path);
+    }
+    return $mode === 'always' && tk_hide_login_is_wp_login_path($path);
+}
+
+// Logged-out WordPress nonces normally share user ID 0. Scope this action to
+// the same random, HTTP-only browser cookie already used by Tool Kits CAPTCHA.
+function tk_login_prepare_browser(): void {
+    if (tk_login_username_first_enabled()) {
+        tk_captcha_browser_cookie();
+    }
+}
+
+function tk_login_username_nonce_action(): string {
+    $browser = $_COOKIE['tk_captcha_browser'] ?? '';
+    if (!is_string($browser) || !preg_match('/^[a-f0-9]{64}$/D', $browser)) {
+        return '';
+    }
+    return 'tk_check_username:' . hash_hmac('sha256', $browser, wp_salt('nonce'));
+}
+
+function tk_login_identifier_valid($login): bool {
+    return is_string($login) && strlen($login) <= 254 && trim($login) !== ''
+        && !preg_match('/[\x00-\x1f\x7f]/', $login) && sanitize_user($login) === trim($login);
+}
+
+function tk_login_source_blocked(): bool {
+    $ip = tk_get_ip();
+    return !tk_rate_limit_is_whitelisted($ip)
+        && (tk_rate_limit_is_blocked($ip) || get_transient(tk_rate_limit_lock_key()));
+}
+
+/** Protect native password submissions before WordPress starts authentication, even without JS. */
+function tk_login_protect_password(): void {
+    if (!isset($_POST['pwd']) || !tk_login_username_first_enabled()) {
+        return;
+    }
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !tk_login_identifier_valid(tk_post('log'))
+        || !is_string($_POST['pwd']) || strlen($_POST['pwd']) > 4096
+        || !tk_login_security_origin_allowed() || ($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '') === 'cross-site') {
+        wp_die(__('Login failed.', 'tool-kits'), '', array('response' => 403, 'back_link' => true));
+    }
+    if (tk_login_source_blocked() || !tk_login_take_attempt('password', tk_get_ip(), 8)) {
+        wp_die(__('Too many attempts. Please try again later.', 'tool-kits'), '', array('response' => 429, 'back_link' => true));
+    }
+    // Core resolves both email and username to the same WP_User before checking its password.
+    add_filter('wp_authenticate_user', 'tk_login_limit_account', PHP_INT_MAX);
+}
+
+function tk_login_limit_account($user) {
+    if ($user instanceof WP_User && !tk_login_take_attempt('account', (string) $user->ID, 5)) {
+        return new WP_Error('tk_rate_limited', __('Login failed.', 'tool-kits'));
+    }
+    return $user;
+}
+
+function tk_login_username_assets(): void {
+    global $action;
+    if ($action !== 'login' || !tk_login_username_first_enabled()) {
+        return;
+    }
+
+    // Load in the head so the password is hidden before the form is painted.
+    wp_enqueue_script('tk-login-username', TK_URL . 'assets/js/login-username.js', array(), tk_asset_version('assets/js/login-username.js'), false);
+    $indonesian = substr(determine_locale(), 0, 2) === 'id';
+    wp_localize_script('tk-login-username', 'tkLoginUsername', array(
+        'nonce' => wp_create_nonce(tk_login_username_nonce_action()),
+        'next' => $indonesian ? 'Lanjutkan' : __('Continue', 'tool-kits'),
+        'checking' => $indonesian ? 'Memeriksa…' : __('Checking…', 'tool-kits'),
+        'invalid' => $indonesian ? 'Periksa kembali username atau email Anda.' : __('Check your username or email address and try again.', 'tool-kits'),
+        'limited' => $indonesian ? 'Terlalu banyak percobaan. Coba lagi nanti.' : __('Too many attempts. Please try again later.', 'tool-kits'),
+        'error' => $indonesian ? 'Gagal memeriksa akun. Muat ulang halaman dan coba lagi.' : __('Could not check your account. Reload the page and try again.', 'tool-kits'),
+    ));
+    tk_csp_print_inline_style('
+        .tk-username-step #loginform .user-pass-wrap,
+        .tk-username-step #loginform .tk-captcha-field,
+        .tk-username-step #loginform .forgetmenot { display: none !important; }
+        #loginform .tk-username-error:not(:empty) { margin: 0 0 16px; padding-inline-start: 10px; border-inline-start: 4px solid #d63638; }
+    ');
+}
+
+/** Only check the identifier. WordPress handles the subsequent password POST normally. */
+function tk_login_check_username(): void {
+    $nonce = $_SERVER['HTTP_X_TK_LOGIN_NONCE'] ?? '';
+    $action = tk_login_username_nonce_action();
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !tk_login_username_first_enabled()
+        || ($_POST['action'] ?? '') !== 'tk_check_username' || isset($_POST['pwd'])
+        || ($_SERVER['HTTP_SEC_FETCH_SITE'] ?? 'same-origin') !== 'same-origin'
+        || $action === '' || !is_string($nonce) || !wp_verify_nonce($nonce, $action)
+        || !tk_login_security_origin_allowed()) {
+        wp_send_json_error(null, 403);
+    }
+
+    if (tk_login_source_blocked() || tk_form_guard_rate_limit_exceeded('login_username')
+        || !tk_login_take_attempt('username', tk_get_ip(), 8)) {
+        wp_send_json_error(null, 429);
+    }
+
+    $login = tk_post('log');
+    $login = tk_login_identifier_valid($login) ? trim($login) : '';
+    $found = $login !== ''
+        && (username_exists($login) || (is_email($login) && email_exists($login)));
+    wp_send_json_success(array('valid' => $found));
 }
 
 function tk_hide_login_prepare_request(): void {
@@ -307,8 +420,12 @@ function tk_hide_login_save() {
     $slug = isset($_POST['slug']) ? (string) wp_unslash($_POST['slug']) : '';
     $new_slug = tk_sanitize_slug($slug);
 
-    tk_update_option('hide_login_enabled', $new_enabled);
-    tk_update_option('hide_login_slug', $new_slug);
+    $settings = array('hide_login_enabled' => $new_enabled, 'hide_login_slug' => $new_slug);
+    $mode = tk_post('login_username_first');
+    if (in_array($mode, array('hidden', 'always', 'off'), true)) {
+        $settings['login_username_first'] = $mode;
+    }
+    tk_update_options($settings);
 
     // The rule registered on init still carries the previous slug; swap it before regenerating the rules.
     // add_rewrite_rule() keeps rules whose target is not index.php (here wp-login.php) in non_wp_rules.
@@ -351,6 +468,7 @@ function tk_render_hide_login_panel() {
 
     $enabled = (int) tk_get_option('hide_login_enabled', 0);
     $slug = tk_get_option('hide_login_slug', 'secure-login');
+    $mode = tk_get_option('login_username_first', 'hidden');
 
     ?>
     <div class="tk-card">
@@ -366,7 +484,17 @@ function tk_render_hide_login_panel() {
                 <input id="tk-hide-login-slug" type="text" name="slug" value="<?php echo esc_attr($slug); ?>" class="regular-text" aria-describedby="tk-hide-login-help">
             </p>
             <p class="description" id="tk-hide-login-help">Use a long, unique slug and keep it private. Avoid common names such as secure-login. WooCommerce customer login remains on My Account.</p>
-            <p class="description">After saving, visit <code><?php echo esc_html(home_url('/' . trim($slug, '/') . '/')); ?></code> to login.</p>
+            <p class="description">Current login URL <code><?php echo esc_html($enabled ? tk_hide_login_custom_url() : site_url('wp-login.php')); ?></code></p>
+            <p>
+                <label for="tk-login-username-first"><strong>Check username before showing the password</strong></label><br>
+                <select id="tk-login-username-first" name="login_username_first" aria-describedby="tk-login-username-help">
+                    <option value="hidden" <?php selected($mode, 'hidden'); ?>>Custom login URL only</option>
+                    <option value="always" <?php selected($mode, 'always'); ?>>Custom URL and wp-login.php</option>
+                    <option value="off" <?php selected($mode, 'off'); ?>>Off</option>
+                </select>
+            </p>
+            <p class="description" id="tk-login-username-help">Hide Login still blocks direct access to wp-login.php when enabled. Anyone with the login URL can tell whether a username or email is registered. The username step requires JavaScript.</p>
+            <p class="description">When this step is enabled, each fixed 5-minute window allows up to 8 username checks and 8 password submissions per IP, with up to 5 password checks per account across IPs. Successful attempts count too. Password limits also apply without JavaScript. Other login protections can apply stricter limits.</p>
             <p><button class="button button-primary">Save</button></p>
         </form>
     </div>

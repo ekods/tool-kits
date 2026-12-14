@@ -18,9 +18,9 @@ function tk_captcha_image_uri(string $code): string {
             imagefill($glyph, 0, 0, imagecolorallocate($glyph, 238, 243, 250));
             imagestring($glyph, 5, 2, 3, $char, imagecolorallocate($glyph, random_int(15, 60), random_int(20, 65), random_int(40, 85)));
             imagecopyresampled($image, $glyph, 10 + $index * 28, random_int(5, 11), 0, 0, 26, 48, 13, 21);
-            imagedestroy($glyph);
+            unset($glyph);
         }
-        ob_start(); imagepng($image); $png = ob_get_clean(); imagedestroy($image);
+        ob_start(); imagepng($image); $png = ob_get_clean(); unset($image);
         if (is_string($png) && $png !== '') { return 'data:image/png;base64,' . base64_encode($png); }
     }
     return tk_captcha_svg_uri($code, $width, $height);

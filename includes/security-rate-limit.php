@@ -6,6 +6,7 @@ if (!defined('ABSPATH')) exit;
  */
 
 function tk_rate_limit_init() {
+    add_action('tk_security_events_maintenance', 'tk_login_cleanup_attempts');
     add_action('init', 'tk_rate_limit_honey_trap_request', 0);
     add_filter('authenticate', 'tk_rate_limit_authenticate', 30, 3);
     add_action('admin_menu', 'tk_rate_limit_register_brute_force_page', 23);
@@ -33,6 +34,39 @@ function tk_rate_limit_register_brute_force_page(): void {
 
 function tk_rate_limit_enabled() {
     return (int) tk_get_option('rate_limit_enabled', 0) === 1;
+}
+
+/**
+ * Mandatory ceiling for username-first login, independent of optional IP restrictions.
+ * Concurrent attempts compete for the same unique, non-autoloaded option names.
+ * The fixed window expires even if a blocked client keeps submitting the form.
+ */
+function tk_login_take_attempt(string $scope, string $identity, int $limit): bool {
+    $window = 5 * MINUTE_IN_SECONDS;
+    $expires = (intdiv(time(), $window) + 1) * $window;
+    $bucket = hash_hmac('sha256', $scope . '|' . $identity . '|' . $expires, wp_salt('auth'));
+    $prefix = '_tk_login_slot_' . $bucket . '_';
+    if (get_option($prefix . $limit, false) !== false) {
+        return false;
+    }
+    if (!get_transient('tk_login_slot_cleanup')) {
+        tk_login_cleanup_attempts();
+        set_transient('tk_login_slot_cleanup', 1, MINUTE_IN_SECONDS);
+    }
+    for ($slot = 1; $slot <= $limit; $slot++) {
+        if (add_option($prefix . $slot, $expires, '', false)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function tk_login_cleanup_attempts(): void {
+    global $wpdb;
+    $wpdb->query($wpdb->prepare(
+        "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s AND option_value <= %d LIMIT 1000",
+        $wpdb->esc_like('_tk_login_slot_') . '%', time()
+    ));
 }
 
 function tk_rate_limit_key() {

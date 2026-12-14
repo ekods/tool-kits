@@ -799,6 +799,7 @@ function tk_option_init_defaults() {
         'hide_login_enabled' => 0,
         'hide_login_slug' => 'staff-' . bin2hex(random_bytes(12)),
         'hide_login_redirect' => home_url('/'),
+        'login_username_first' => 'hidden',
         'login_branding_enabled' => 0,
         'login_logo_id' => 0,
         'login_background_id' => 0,
