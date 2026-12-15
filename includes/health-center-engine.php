@@ -25,6 +25,30 @@ function tk_health_scores(array $checks): array {
     return array('overall' => $measured ? (int) round(array_sum($measured) / count($measured)) : null, 'categories' => $categories, 'counts' => $counts);
 }
 
+function tk_health_login_conflicts(array $options, array $server): array {
+    $issues = array();
+    if (!empty($options['captcha_on_login']) && empty($options['captcha_enabled'])) $issues[] = 'Login CAPTCHA is selected but the CAPTCHA module is off.';
+    if (!empty($options['otp_login_enabled']) && empty($options['otp_login_roles'])) $issues[] = 'OTP has no protected roles.';
+    if (!empty($options['otp_login_enabled']) && !function_exists('sodium_crypto_secretbox')) $issues[] = 'Install PHP Sodium for authenticator setup.';
+    if (!empty($options['rate_limit_enabled']) && !empty($options['rate_limit_block_on_fail'])) $issues[] = 'A single credential failure can permanently block a shared IP before progressive lockout.';
+    if (!empty($options['hide_login_enabled'])) {
+        if (empty($options['hide_login_slug'])) $issues[] = 'Set a custom login slug.';
+        if (!empty($options['page_cache_enabled']) && function_exists('tk_cache_dynamic_path_patterns')
+            && array_diff(tk_hide_login_slug_path(), tk_cache_dynamic_path_patterns())) $issues[] = 'Exclude the private login path from page caching.';
+        if (function_exists('site_url') && wp_parse_url(home_url('/'), PHP_URL_HOST) !== wp_parse_url(site_url('/'), PHP_URL_HOST)) {
+            $issues[] = 'Home and WordPress hosts differ. Check the form origin and cookie domain.';
+        }
+    }
+    if (isset($server['HTTP_X_FORWARDED_FOR']) || isset($server['HTTP_CF_CONNECTING_IP'])) {
+        $peer = (string) ($server['REMOTE_ADDR'] ?? '');
+        if (!tk_ip_in_ranges($peer, array_merge(tk_trusted_proxy_ranges(), tk_cloudflare_ip_ranges()))) {
+            $issues[] = 'Forwarded IP ignored. Verify the reverse proxy address before trusting it.';
+        }
+    }
+    if (($server['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https' && !is_ssl()) $issues[] = 'Proxy indicates HTTPS but WordPress reports HTTP. Check TLS termination.';
+    return $issues;
+}
+
 function tk_health_metric_status($number, float $warning, float $critical): string {
     if ($number === null) { return 'unknown'; }
     return $number >= $critical ? 'critical' : ($number >= $warning ? 'warning' : 'passed');

@@ -31,6 +31,7 @@ function tk_health_center_save_recheck(array &$state): void {
     if (!$found) { throw new RuntimeException('Selected result no longer exists.'); }
     $metrics = array(
         'homepage-ttfb' => array('ttfb', 'cache'),
+        'homepage-memory-and-output-buffers' => array('peak_bytes', 'buffer_count', 'buffer_bytes'),
         'homepage-database-query-count' => array('queries'),
         'slow-outbound-http-requests' => array('slow_http'),
         'overdue-cron-events' => array('overdue_cron', 'cron_limited'),

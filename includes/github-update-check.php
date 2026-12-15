@@ -7,7 +7,12 @@ if (!defined('ABSPATH')) {
  * GitHub-based updater to surface releases for Tool Kits.
  */
 
+require_once __DIR__ . '/safe-update.php';
+
 function tk_github_update_init(): void {
+    add_filter('upgrader_pre_download', 'tk_release_preflight', PHP_INT_MAX, 4);
+    add_action('pre_current_active_plugins', 'tk_release_rollback_form');
+    add_action('admin_post_tk_release_rollback', 'tk_release_rollback');
     add_filter('pre_set_site_transient_update_plugins', 'tk_github_plugin_update_check', 20);
     add_filter('site_transient_update_plugins', 'tk_github_plugin_update_check', 20);
     add_filter('plugins_api', 'tk_github_plugin_api', 20, 3);

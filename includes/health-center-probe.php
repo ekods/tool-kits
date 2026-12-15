@@ -53,7 +53,15 @@ function tk_health_center_finish_profile(array &$state): void {
     $profile = !empty($state['probe']) ? get_transient('tk_health_center_profile_' . hash('sha256', $state['probe'])) : false;
     $valid = !empty($state['profile_response_ok']) && is_array($profile) && !empty($profile['completed']);
     if ($valid) { $state['report']['performance']['queries'] = $profile['queries']; $state['report']['performance']['slow_http'] = $profile['slow_http']; }
+    $measured = $valid && isset($profile['peak_bytes'], $profile['buffer_count'], $profile['buffer_bytes']);
+    foreach (array('peak_bytes', 'buffer_count', 'buffer_bytes') as $key) {
+        $state['report']['performance'][$key] = $measured ? (int) $profile[$key] : null;
+    }
     $p = $state['report']['performance'];
+    $detail = $measured ? sprintf('Peak PHP memory %.1f MiB. %d output buffers held %.1f KiB before shutdown flush.',
+        $p['peak_bytes'] / 1048576, $p['buffer_count'], $p['buffer_bytes'] / 1024) : 'No verified buffer sample.';
+    tk_health_check($state['report'], 'Performance', 'Homepage memory and output buffers', $measured ? 'info' : 'unknown',
+        $detail, tk_health_center_evidence($detail, 'Compare samples on the same page before and after optimization.', 'Uncached homepage profile, all PHP output buffers'));
     $policy = $state['report']['policy'] ?? tk_health_center_policy();
     tk_health_check($state['report'], 'Performance', 'Homepage database query count', $valid ? tk_health_metric_status($p['queries'], $policy['queries_warning'], $policy['queries_critical']) : 'unknown', $valid ? $p['queries'] . ' queries in the uncached profiled homepage request (includes measurement overhead); SQL text is not collected.' : 'Profile not verified. Loopback, proxy/cache, authentication or request timeout may prevent measurement.', tk_health_center_evidence($valid ? $p['queries'] . ' queries.' : 'Not measured.', 'Warning at ' . $policy['queries_warning'] . '; critical at ' . $policy['queries_critical'] . ' queries.', 'Verified uncached homepage profile; includes measurement overhead'));
     tk_health_check($state['report'], 'Performance', 'Slow outbound HTTP requests', $valid ? ($p['slow_http'] ? 'warning' : 'passed') : 'unknown', $valid ? $p['slow_http'] . ' completed WP HTTP API requests ≥1 second, observed after Tool Kits loaded; requests before it loaded or using direct cURL are not included.' : 'Verified homepage profile unavailable.', tk_health_center_evidence($valid ? $p['slow_http'] . ' completed slow requests.' : 'Not measured.', 'No completed WordPress HTTP API requests taking 1 second or longer.', 'Verified uncached homepage profile; requests after Tool Kits loaded only'));
@@ -79,13 +87,19 @@ function tk_health_center_maybe_profile(): void {
         if ($context === 'response' && !empty($starts[$key])) { $start = array_pop($starts[$key]); if (microtime(true) - $start >= 1) { $slow++; } if (!$starts[$key]) { unset($starts[$key]); } }
     }, PHP_INT_MAX, 5);
     add_action('send_headers', static function () use ($id) { nocache_headers(); header('X-Tool-Kits-Health-Probe: ' . $id); }, PHP_INT_MAX);
-    add_action('shutdown', static function () use ($id, &$slow) {
+    $buffers = array();
+    // WordPress flushes output buffers at shutdown priority 1.
+    add_action('shutdown', static function () use (&$buffers) {
+        $status = ob_get_status(true);
+        $buffers = array('buffer_count' => count($status), 'buffer_bytes' => array_sum(array_column($status, 'buffer_used')));
+    }, 0);
+    add_action('shutdown', static function () use ($id, &$slow, &$buffers) {
         global $wpdb;
         if (http_response_code() !== 200 || function_exists('is_404') && is_404() || function_exists('is_user_logged_in') && is_user_logged_in()) { return; }
         $fatal = error_get_last();
         if ($fatal && in_array($fatal['type'], array(E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR), true)) { return; }
         $queries = (int) $wpdb->num_queries;
-        set_transient('tk_health_center_profile_' . $id, array('completed' => time(), 'queries' => $queries, 'slow_http' => $slow), 120);
+        set_transient('tk_health_center_profile_' . $id, array('completed' => time(), 'queries' => $queries, 'slow_http' => $slow, 'peak_bytes' => memory_get_peak_usage(true)) + $buffers, 120);
     }, PHP_INT_MAX);
 }
 tk_health_center_maybe_profile();

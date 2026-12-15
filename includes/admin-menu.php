@@ -74,6 +74,7 @@ function tk_register_admin_menus() {
             add_submenu_page('tool-kits', __('Spam Protection', 'tool-kits'), __('Spam Protection', 'tool-kits'), tk_toolkits_capability(), 'tool-kits-security-spam', 'tk_render_spam_protection_page');
             add_submenu_page('tool-kits', __('Rate Limit', 'tool-kits'), __('Rate Limit', 'tool-kits'), tk_toolkits_capability(), 'tool-kits-security-rate-limit', 'tk_render_rate_limit_page');
             add_submenu_page('tool-kits', __('OTP Login', 'tool-kits'), __('OTP Login', 'tool-kits'), tk_toolkits_capability(), 'tool-kits-security-otp', 'tk_render_otp_page');
+            add_submenu_page('tool-kits', __('Login Diagnostics', 'tool-kits'), __('Login Diagnostics', 'tool-kits'), 'manage_options', 'tool-kits-security-login-diagnostics', 'tk_render_login_diagnostics');
             add_submenu_page('tool-kits', __('Login Log', 'tool-kits'), __('Login Log', 'tool-kits'), tk_toolkits_capability(), 'tool-kits-security-login-log', 'tk_render_login_log_page');
         }
 
@@ -324,13 +325,19 @@ function tk_render_security_overview_page() {
             <a class="tk-card tk-tool-card" href="<?php echo esc_url(tk_admin_url('tool-kits-security-otp')); ?>">
                 <span class="dashicons dashicons-email-alt"></span>
                 <h2>OTP Login</h2>
-                <p class="description">Require email verification codes after valid username and password authentication.</p>
+                <p class="description">Verify logins using email or an enrolled authenticator app.</p>
             </a>
             <a class="tk-card tk-tool-card" href="<?php echo esc_url(tk_admin_url('tool-kits-brute-force')); ?>">
                 <span class="dashicons dashicons-lock"></span>
                 <h2>Brute Force Protection</h2>
                 <p class="description">Protect login endpoints with progressive lockouts, attacker username blocking, honey traps, and scanner traps.</p>
             </a>
+            <?php if (current_user_can('manage_options')) : ?>
+            <a class="tk-card tk-tool-card" href="<?php echo esc_url(tk_admin_url('tool-kits-security-login-diagnostics')); ?>">
+                <span class="dashicons dashicons-shield"></span><h2>Login Diagnostics</h2>
+                <p class="description">Review authentication stages and blocked requests.</p>
+            </a>
+            <?php endif; ?>
             <a class="tk-card tk-tool-card" href="<?php echo esc_url(tk_admin_url('tool-kits-security-login-log')); ?>">
                 <span class="dashicons dashicons-list-view"></span>
                 <h2>Login Log</h2>

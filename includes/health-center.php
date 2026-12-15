@@ -125,6 +125,12 @@ function tk_health_center_local(array &$report, string $only = ''): void {
         $database = method_exists($wpdb, 'db_server_info') ? $wpdb->db_server_info() : $wpdb->db_version();
         $report['server'] = array('PHP Version' => PHP_VERSION, 'WordPress Version' => (string) $wp_version, 'Memory Limit' => ini_get('memory_limit') === '-1' ? 'Unlimited' : (string) ini_get('memory_limit'), 'Database' => (string) $database, 'Object Cache' => wp_using_ext_object_cache() ? 'Active' : 'Inactive');
     }
+    if ($want('Login configuration') && function_exists('tk_get_options')) {
+        $issues = tk_health_login_conflicts(tk_get_options(), $_SERVER);
+        $detail = $issues ? implode(' ', $issues) : 'No conflicting local login settings detected. External caches and proxy rules must be verified on staging.';
+        tk_health_check($report, 'Compatibility', 'Login configuration', $issues ? 'warning' : 'passed', $detail,
+            tk_health_center_evidence($detail, 'Consistent login, CAPTCHA, OTP, proxy and lockout settings.', 'Tool Kits settings and current admin connection'));
+    }
     if ($want('PHP2Shell runtime patch')) {
         $php = tk_php2shell_assessment(); $report['php_security'] = $php;
         tk_health_check($report, 'Security', 'PHP2Shell runtime patch', $php['status'] === 'patched' ? 'passed' : ($php['status'] === 'affected' ? 'critical' : 'unknown'), $php['message'], tk_health_center_evidence((string) ($php['version'] ?? PHP_VERSION), !empty($php['fixed_version']) ? 'Fixed PHP version: ' . $php['fixed_version'] . ' or verified vendor backport.' : 'A verified patched web PHP runtime.', 'PHP runtime security assessment'));

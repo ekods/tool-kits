@@ -269,6 +269,7 @@ function tk_heartbeat_payload(): array {
         'wp_cron' => tk_heartbeat_cron_report(),
         'seo_geo' => tk_heartbeat_seo_geo_summary(),
         'operations' => tk_heartbeat_operations_summary(),
+        'login_security' => function_exists('tk_login_summary') ? tk_login_summary() : null,
     );
 }
 

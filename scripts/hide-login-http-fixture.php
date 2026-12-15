@@ -4,6 +4,7 @@ define('ABSPATH', getenv('TK_HIDE_LOGIN_FIXTURE_ROOT') . '/');
 define('MINUTE_IN_SECONDS', 60);
 define('DAY_IN_SECONDS', 86400);
 $options = array('hide_login_enabled' => ($_SERVER['HTTP_X_FIXTURE_HIDE_LOGIN'] ?? '1') === '1', 'hide_login_slug' => 'staff-door-7b9c');
+$options['security_login_origin_require_header'] = (int) ($_SERVER['HTTP_X_FIXTURE_REQUIRE_ORIGIN'] ?? 0);
 $hooks = array();
 $fixture_role = $_SERVER['HTTP_X_FIXTURE_ROLE'] ?? '';
 $fixture_base = strpos($_SERVER['REQUEST_URI'], '/subsite/') === 0 ? '/subsite' : '';

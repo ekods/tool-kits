@@ -41,20 +41,19 @@ function tk_rate_limit_enabled() {
  * Concurrent attempts compete for the same unique, non-autoloaded option names.
  * The fixed window expires even if a blocked client keeps submitting the form.
  */
-function tk_login_take_attempt(string $scope, string $identity, int $limit): bool {
+function tk_login_take_attempt(string $scope, string $identity, int $limit, ?string &$reservation = null): bool {
+    $reservation = null;
     $window = 5 * MINUTE_IN_SECONDS;
     $expires = (intdiv(time(), $window) + 1) * $window;
     $bucket = hash_hmac('sha256', $scope . '|' . $identity . '|' . $expires, wp_salt('auth'));
     $prefix = '_tk_login_slot_' . $bucket . '_';
-    if (get_option($prefix . $limit, false) !== false) {
-        return false;
-    }
     if (!get_transient('tk_login_slot_cleanup')) {
         tk_login_cleanup_attempts();
         set_transient('tk_login_slot_cleanup', 1, MINUTE_IN_SECONDS);
     }
     for ($slot = 1; $slot <= $limit; $slot++) {
         if (add_option($prefix . $slot, $expires, '', false)) {
+            $reservation = $prefix . $slot;
             return true;
         }
     }
@@ -329,11 +328,15 @@ function tk_rate_limit_unblock_ips($ips) {
     tk_rate_limit_save_blocked_ips($blocked);
 }
 
+function tk_login_credential_error(string $reason): bool {
+    return in_array($reason, array('incorrect_password', 'invalid_username', 'invalid_email', 'authentication_failed', 'invalid_credentials'), true);
+}
+
 function tk_rate_limit_authenticate($user, $username, $password) {
     if (!tk_rate_limit_enabled()) return $user;
 
     // only trigger inside the login form
-    if (!isset($_POST['log'], $_POST['pwd'])) return $user;
+    if (!tk_login_password_post()) return $user;
 
     $ip = tk_get_ip();
     if (tk_rate_limit_is_whitelisted($ip)) {
@@ -354,7 +357,7 @@ function tk_rate_limit_authenticate($user, $username, $password) {
         );
     }
 
-    if (is_wp_error($user)) {
+    if (is_wp_error($user) && tk_login_credential_error((string) $user->get_error_code())) {
         tk_rate_limit_increment();
         if ((int) tk_get_option('rate_limit_block_on_fail', 0) === 1) {
             tk_rate_limit_block_ip($ip);

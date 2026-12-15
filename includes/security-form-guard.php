@@ -311,6 +311,9 @@ function tk_form_guard_scalar_post_values(): array {
 }
 
 function tk_form_guard_deny(string $reason, int $status = 403): void {
+    if (function_exists('tk_login_record_denial') && tk_form_guard_request_context() === 'login') {
+        tk_login_record_denial('form_guard', $status);
+    }
     tk_log('Blocked public form request: ' . $reason . ' | IP: ' . tk_get_ip() . ' | UA: ' . tk_user_agent());
     nocache_headers();
     status_header($status);

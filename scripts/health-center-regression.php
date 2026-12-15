@@ -130,8 +130,8 @@ tk_health_center_maybe_profile(); verify_health(defined('DONOTCACHEPAGE') && DON
 $pre = $actions['pre_http_request'][0]; $debug = $actions['http_api_debug'][0];
 $pre(false, array(), 'https://api.test/slow'); usleep(1050000); $debug(array(), 'response', 'curl', array(), 'https://api.test/slow');
 $pre(array('cached'), array(), 'https://api.test/cached'); $debug(array(), 'response', 'curl', array(), 'https://api.test/cached');
-http_response_code(200); $wpdb->num_queries = 192; $actions['shutdown'][0]();
-$profile = $transients['tk_health_center_profile_' . $id]; verify_health($profile['queries'] === 192 && $profile['slow_http'] === 1, 'Profiler did not capture real request-local SQL/HTTP counts');
+http_response_code(200); $wpdb->num_queries = 192; foreach ($actions['shutdown'] as $shutdown) $shutdown();
+$profile = $transients['tk_health_center_profile_' . $id]; verify_health($profile['queries'] === 192 && $profile['slow_http'] === 1 && $profile['peak_bytes'] > 0 && isset($profile['buffer_count'], $profile['buffer_bytes']), 'Profiler did not capture real request-local SQL/HTTP counts');
 require dirname(__DIR__) . '/includes/cache.php';
 verify_health(tk_page_cache_should_ignore_option_change('tk_health_center_report') && tk_page_cache_should_ignore_option_change('tk_health_center_lock') && tk_page_cache_should_ignore_option_change('tk_health_center_step_lock'), 'Manual scan purges page cache while measuring it');
 verify_health(!TK_Page_Cache_Runtime::request_allowed(array(), array('REQUEST_METHOD' => 'GET', 'HTTP_HOST' => 'site.test', 'REQUEST_URI' => '/'), array('tk_health_center_session' => '1')), 'Manual profile can receive early cache HTML');

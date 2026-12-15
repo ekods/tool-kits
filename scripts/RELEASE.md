@@ -1,3 +1,25 @@
+## Tool Kits 2.9.4
+
+Login protection now covers WooCommerce. The CAPTCHA, the IP rate limiter and the
+username-first login checks only ran for wp-login.php posts (log/pwd), so the
+WooCommerce My Account and checkout login (username/password) had no CAPTCHA and no
+attempt limit. They now render the CAPTCHA, count toward the rate limiter, and take
+the mandatory per-IP (8) and per-account (5) slots per 5 minutes, sharing the IP
+bucket with wp-login.php. With login error obfuscation on, WooCommerce credential
+errors become one generic message.
+
+The username check returns valid for every well-formed identifier, so it no longer
+lists accounts. The CAPTCHA per-IP cap is 10x the per-visitor limit instead of a
+fixed 600, because the visitor identity includes a client-chosen cookie and
+User-Agent. New installations default captcha_on_login and rate_limit_enabled to 1.
+
+No database migration. Existing tk_options keep their stored values.
+
+Validation: PHP lint, release metadata check, captcha-security, login-username,
+login-protection, hide-login, form-guard, runtime-load and hook-callbacks regressions
+with new WooCommerce, User-Agent rotation and unknown-account checks. Not exercised on
+a live WooCommerce store.
+
 ## Tool Kits 2.8.2
 
 Saving Hide Login no longer ends on "Not found.". A change to the slug, or turning

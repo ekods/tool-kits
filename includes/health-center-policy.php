@@ -38,9 +38,9 @@ function tk_health_check_id(string $label): string {
 /** Fixed targets only: no client-supplied URL, callback, or PHP function is executed. */
 function tk_health_center_check_group(string $id): string {
     $groups = array(
-        'local' => array('PHP2Shell runtime patch', 'PHP memory limit', 'Persistent object cache', 'HTTPS homepage', 'Public debug output', 'Dashboard file editor', 'Overdue cron events', 'Recorded failed jobs', 'Plugin/theme declared requirements', 'Tool Kits PHP requirement'),
+        'local' => array('Login configuration', 'PHP2Shell runtime patch', 'PHP memory limit', 'Persistent object cache', 'HTTPS homepage', 'Public debug output', 'Dashboard file editor', 'Overdue cron events', 'Recorded failed jobs', 'Plugin/theme declared requirements', 'Tool Kits PHP requirement'),
         'public' => array('Homepage TTFB', 'Public homepage response', 'MIME sniffing protection', 'Content Security Policy', 'Referrer policy', 'Frame embedding protection', 'HTML browser cache lifetime', 'Homepage title', 'Meta description', 'Canonical URL', 'Search indexing'),
-        'profile' => array('Homepage database query count', 'Slow outbound HTTP requests'),
+        'profile' => array('Homepage memory and output buffers', 'Homepage database query count', 'Slow outbound HTTP requests'),
     );
     foreach ($groups as $group => $labels) { foreach ($labels as $label) { if (tk_health_check_id($label) === $id) { return $group; } } }
     return '';

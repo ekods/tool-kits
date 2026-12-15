@@ -7,13 +7,16 @@ function tk_hide_login_init() {
     add_action('init', 'tk_hide_login_rewrite');
     add_action('login_init', 'tk_hide_login_block_login');
     add_action('login_init', 'tk_login_protect_password', 20);
+    add_filter('woocommerce_process_login_errors', 'tk_login_protect_woocommerce');
     add_action('login_form_login', 'tk_login_prepare_browser');
     add_action('login_enqueue_scripts', 'tk_login_username_assets');
     add_action('login_form_tk_check_username', 'tk_login_check_username');
+    add_action('admin_head', 'tk_login_admin_transition_guard');
     add_action('admin_init', 'tk_hide_login_block_admin', 1);
     // wp-admin/admin.php calls auth_redirect() before admin_init, which would redirect to the secret slug.
     add_action('init', 'tk_hide_login_block_admin_early', 0);
-    add_action('template_redirect', 'tk_hide_login_block');
+    // Serve login before page-cache, minify and image buffers process theme HTML.
+    add_action('template_redirect', 'tk_hide_login_block', -10);
     add_action('admin_post_tk_hide_login_save', 'tk_hide_login_save');
     add_filter('login_url', 'tk_hide_login_filter_login_url', 10, 3);
     add_filter('logout_url', 'tk_hide_login_filter_logout_url', 10, 2);
@@ -22,6 +25,32 @@ function tk_hide_login_init() {
     add_filter('site_url', 'tk_hide_login_filter_site_url', 10, 4);
     add_filter('network_site_url', 'tk_hide_login_filter_network_site_url', 10, 3);
     add_action('login_head', 'tk_hide_login_referrer_meta', 0);
+}
+
+/** WordPress opts the admin into cross-document transitions, but the login page does not participate. */
+function tk_login_admin_transition_guard(): void {
+    if (!wp_style_is('wp-view-transitions-admin') || (!tk_get_option('hide_login_enabled')
+        && tk_get_option('login_username_first', 'hidden') !== 'always')) {
+        return;
+    }
+
+    // Check the admin boundary without embedding the private login URL in dashboard HTML.
+    tk_csp_print_inline_script(<<<'JS'
+window.addEventListener('pageswap', function (event) {
+    const transition = event.viewTransition;
+    const destination = event.activation?.entry?.url;
+    if (!transition || !destination) return;
+    const target = new URL(destination);
+    if (target.origin !== location.origin || /\/wp-admin(?:\/|$)/.test(target.pathname)) return;
+
+    // skipTransition rejects this transition's ready promise by design.
+    transition.ready.catch(function (error) {
+        if (error.name !== 'AbortError') throw error;
+    });
+    transition.skipTransition();
+});
+JS
+    );
 }
 
 function tk_login_username_first_enabled(): bool {
@@ -65,23 +94,100 @@ function tk_login_protect_password(): void {
     if (!isset($_POST['pwd']) || !tk_login_username_first_enabled()) {
         return;
     }
-    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !tk_login_identifier_valid(tk_post('log'))
-        || !is_string($_POST['pwd']) || strlen($_POST['pwd']) > 4096
-        || !tk_login_security_origin_allowed() || ($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '') === 'cross-site') {
+    $valid = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && tk_login_identifier_valid(tk_post('log'))
+        && is_string($_POST['pwd']) && strlen($_POST['pwd']) <= 4096;
+    $origin = tk_login_security_origin_allowed() && ($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '') !== 'cross-site';
+    tk_login_step('origin', $origin ? 'passed' : 'failed');
+    tk_login_step('username', !$valid ? 'invalid input' : (tk_login_retry_username() !== '' ? 'confirmed' : 'direct'));
+    if (defined('TEST_COOKIE') && isset($_POST['testcookie'])) tk_login_step('cookies', empty($_COOKIE[TEST_COOKIE]) ? 'missing' : 'present');
+    if (!$valid || !$origin) {
+        tk_login_record_denial($valid ? 'origin' : 'input', 403);
         wp_die(__('Login failed.', 'tool-kits'), '', array('response' => 403, 'back_link' => true));
     }
-    if (tk_login_source_blocked() || !tk_login_take_attempt('password', tk_get_ip(), 8)) {
+    $blocked = tk_login_source_blocked();
+    if ($blocked || !tk_login_take_attempt('password', tk_get_ip(), 8, $slot)) {
+        tk_login_step('ip', $blocked ? 'blocked' : 'limited');
+        tk_login_record_denial($blocked ? 'ip_lock' : 'password_limit', 429);
         wp_die(__('Too many attempts. Please try again later.', 'tool-kits'), '', array('response' => 429, 'back_link' => true));
     }
+    tk_login_step('ip', 'passed');
+    $GLOBALS['tk_password_slots'] = array('ip' => $slot);
+    // Release only this request's reservations once core accepts the password.
+    // CAPTCHA and OTP work independently, after the password step.
+    add_filter('authenticate', 'tk_login_finish_password', 25);
     // Core resolves both email and username to the same WP_User before checking its password.
     add_filter('wp_authenticate_user', 'tk_login_limit_account', PHP_INT_MAX);
 }
 
-function tk_login_limit_account($user) {
-    if ($user instanceof WP_User && !tk_login_take_attempt('account', (string) $user->ID, 5)) {
-        return new WP_Error('tk_rate_limited', __('Login failed.', 'tool-kits'));
+/**
+ * WooCommerce's My Account and checkout login call wp_signon() without wp-login.php, so give them the same
+ * mandatory ceiling. The IP bucket is shared with wp-login.php, so switching forms gains no attempts.
+ */
+function tk_login_protect_woocommerce($errors) {
+    if (!is_wp_error($errors) || $errors->get_error_code()) {
+        return $errors;
+    }
+    if (tk_login_source_blocked() || !tk_login_take_attempt('password', tk_get_ip(), 8, $slot)) {
+        tk_login_record_denial('woocommerce_password_limit', 429);
+        $errors->add('tk_rate_limited', __('Too many attempts. Please try again later.', 'tool-kits'));
+        return $errors;
+    }
+    $GLOBALS['tk_password_slots'] = array('ip' => $slot);
+    add_filter('authenticate', 'tk_login_finish_password', 25);
+    add_filter('wp_authenticate_user', 'tk_login_limit_account', PHP_INT_MAX);
+    // WooCommerce prints core's messages, which say whether the account exists. After the rate limiter (30) and CAPTCHA (40).
+    if ((int) tk_get_option('security_login_error_obfuscation_enabled', 1) === 1) {
+        add_filter('authenticate', 'tk_login_woocommerce_generic_error', 99);
+    }
+    return $errors;
+}
+
+function tk_login_woocommerce_generic_error($user) {
+    remove_filter('authenticate', 'tk_login_woocommerce_generic_error', 99);
+    if (is_wp_error($user) && tk_login_credential_error((string) $user->get_error_code())) {
+        return new WP_Error('authentication_failed', __('Incorrect username or password.', 'tool-kits'));
     }
     return $user;
+}
+
+function tk_login_limit_account($user) {
+    if (!$user instanceof WP_User) return $user;
+    if (!tk_login_take_attempt('account', (string) $user->ID, 5, $slot)) {
+        tk_login_step('account', 'limited');
+        return new WP_Error('tk_rate_limited', __('Login failed.', 'tool-kits'));
+    }
+    tk_login_step('account', 'passed');
+    $GLOBALS['tk_password_slots'][$user->ID] = $slot;
+    return $user;
+}
+
+function tk_login_finish_password($user) {
+    $slots = $GLOBALS['tk_password_slots'] ?? array();
+    unset($GLOBALS['tk_password_slots']);
+    remove_filter('wp_authenticate_user', 'tk_login_limit_account', PHP_INT_MAX);
+    remove_filter('authenticate', 'tk_login_finish_password', 25);
+    if ($user instanceof WP_User && isset($slots[$user->ID])) {
+        tk_login_step('auth', 'passed');
+        delete_option($slots[$user->ID]);
+        if (isset($slots['ip'])) delete_option($slots['ip']);
+    }
+    return $user;
+}
+
+// This nonce only restores the password step after an unsuccessful native POST.
+// It never authorizes a login or replaces any of the password checks.
+function tk_login_retry_action(string $login): string {
+    return tk_login_username_nonce_action() . ':retry:' . hash('sha256', trim($login));
+}
+
+function tk_login_retry_username(): string {
+    $login = tk_post('log');
+    $proof = tk_post('tk_login_retry');
+    if (!isset($_POST['pwd']) || !tk_login_identifier_valid($login) || !is_string($proof)
+        || $proof === '' || tk_login_username_nonce_action() === '') {
+        return '';
+    }
+    return wp_verify_nonce($proof, tk_login_retry_action($login)) ? trim($login) : '';
 }
 
 function tk_login_username_assets(): void {
@@ -90,11 +196,18 @@ function tk_login_username_assets(): void {
         return;
     }
 
+    // Core's delayed autofocus can clear a password already filled on retry.
+    add_filter('enable_login_autofocus', '__return_false');
+    $retry = tk_login_retry_username();
     // Load in the head so the password is hidden before the form is painted.
     wp_enqueue_script('tk-login-username', TK_URL . 'assets/js/login-username.js', array(), tk_asset_version('assets/js/login-username.js'), false);
     $indonesian = substr(determine_locale(), 0, 2) === 'id';
     wp_localize_script('tk-login-username', 'tkLoginUsername', array(
         'nonce' => wp_create_nonce(tk_login_username_nonce_action()),
+        'retryLogin' => $retry,
+        'retryProof' => $retry !== '' ? wp_create_nonce(tk_login_retry_action($retry)) : '',
+        'showPassword' => __('Show password'),
+        'hidePassword' => __('Hide password'),
         'next' => $indonesian ? 'Lanjutkan' : __('Continue', 'tool-kits'),
         'checking' => $indonesian ? 'Memeriksa…' : __('Checking…', 'tool-kits'),
         'invalid' => $indonesian ? 'Periksa kembali username atau email Anda.' : __('Check your username or email address and try again.', 'tool-kits'),
@@ -118,19 +231,32 @@ function tk_login_check_username(): void {
         || ($_SERVER['HTTP_SEC_FETCH_SITE'] ?? 'same-origin') !== 'same-origin'
         || $action === '' || !is_string($nonce) || !wp_verify_nonce($nonce, $action)
         || !tk_login_security_origin_allowed()) {
+        tk_login_record_denial('username_request', 403);
         wp_send_json_error(null, 403);
     }
 
     if (tk_login_source_blocked() || tk_form_guard_rate_limit_exceeded('login_username')
         || !tk_login_take_attempt('username', tk_get_ip(), 8)) {
+        tk_login_record_denial('username_limit', 429);
         wp_send_json_error(null, 429);
     }
 
     $login = tk_post('log');
     $login = tk_login_identifier_valid($login) ? trim($login) : '';
-    $found = $login !== ''
-        && (username_exists($login) || (is_email($login) && email_exists($login)));
-    wp_send_json_success(array('valid' => $found));
+    // Every well-formed identifier proceeds to the password step, so this endpoint cannot list accounts.
+    // An unknown account then fails with the same generic error as a wrong password.
+    $result = array('valid' => $login !== '');
+    if ($login !== '') {
+        $result['retryProof'] = wp_create_nonce(tk_login_retry_action($login));
+    }
+    wp_send_json_success($result);
+}
+
+// When login requires an origin header, no-referrer can make a same-origin
+// form POST send Origin: null. strict-origin still omits the private path and query.
+function tk_hide_login_referrer_policy(): string {
+    return (int) tk_get_option('security_login_origin_require_header', 0) === 1
+        ? 'strict-origin' : 'no-referrer';
 }
 
 function tk_hide_login_prepare_request(): void {
@@ -146,14 +272,14 @@ function tk_hide_login_prepare_request(): void {
         nocache_headers();
         header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
         header('X-Robots-Tag: noindex, nofollow, noarchive');
-        header('Referrer-Policy: no-referrer');
+        header('Referrer-Policy: ' . tk_hide_login_referrer_policy());
     }
 }
 
 function tk_hide_login_referrer_meta(): void {
     if (!tk_get_option('hide_login_enabled')) return;
     remove_action('login_head', 'wp_strict_cross_origin_referrer');
-    echo '<meta name="referrer" content="no-referrer" />' . "\n";
+    echo '<meta name="referrer" content="' . tk_hide_login_referrer_policy() . '" />' . "\n";
 }
 
 function tk_hide_login_private_context(): bool {

@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.8.4
+Stable tag: 2.9.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -84,6 +84,40 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.4 =
+- WooCommerce My Account and checkout login now use the login CAPTCHA, the optional IP rate limiter and the mandatory limit of 8 password submissions per IP and 5 per account per 5 minutes. The IP limit is shared with wp-login.php. When detailed login errors are hidden, WooCommerce shows the same generic message for an unknown account and a wrong password.
+- The username step no longer reveals whether an account exists. Every well-formed username or email continues to the password step, and an unknown account fails with the generic login error.
+- Changing the User-Agent or CAPTCHA cookie no longer resets the CAPTCHA attempt limit. One IP address may make 10 times the per-visitor limit.
+- New installations protect the login form with CAPTCHA and IP rate limiting by default. Existing sites keep their current settings.
+- Includes the changes listed in 2.8.5 through 2.9.3.
+
+= 2.9.3 =
+- Database Tools maps single-site SQL and gzip backups to the active WordPress table prefix during import. Check SQL File previews the conversion. The source file and wp-config.php stay unchanged.
+- Convert role and user permission keys in imported rows. Stop before writing when the source prefix is ambiguous or the dump needs unsupported conversions. Include the posts and options tables from one site.
+
+= 2.9.2 =
+- Database Tools can check a trusted SQL or gzip export without running its statements. Compare the target with the active posts table and see post and page counts by status.
+- Check the dump before applying changes. Stop on unexpected table prefixes, unsupported statements or a database error. Show affected row counts and refresh content caches after an import.
+
+= 2.9.1 =
+- Select Users or Profile → Authenticator app to enroll with a manual setup key and save eight single-use recovery codes. Enrollment requires HTTPS, Sodium and a role protected by OTP. Email remains available until enrollment.
+- Login Diagnostics shows recent stages to administrators. Successful password checks release their account and IP reservations. Credential failures drive progressive and automatic locks. Username checks and public form volume retain separate limits.
+- Refresh expired login CAPTCHAs on active forms. Preserve password manager input for an unchanged username. Enter confirms the username before the password row is attached.
+- Health Center checks login conflicts and measures memory and output buffers. NexaMonitor receives aggregate login counts and the number of blocked IPs.
+- Verify GitHub release digests, ZIP structure and runtime requirements before updating. Plugins offers a confirmed rollback to a previously installed published release on WordPress 6.3 or newer. Requires ZipArchive and an available GitHub digest. Database changes remain in place.
+- Includes the changes listed in 2.8.5 through 2.8.7. Reload existing login tabs after upgrading.
+
+= 2.8.7 =
+- Show a retry hint when WordPress cannot verify cookies or the login CAPTCHA fails. A browser that already confirmed the username can also see when it needs to wait before retrying. Incorrect usernames and passwords still share the same generic message when detailed login errors are hidden.
+
+= 2.8.6 =
+- Fix Hide Login rejecting a valid password submission when the site requires an Origin or Referer header. In that mode, the browser can send the origin while keeping the private path and query out of the referrer.
+- Press Enter in the username field or select Continue to check the account. The password row is detached until the check succeeds. Changing the username clears and removes it again.
+- After an unsuccessful login, retry with an empty password field for the same verified username in the same browser. WordPress authentication, CAPTCHA and attempt limits still apply.
+
+= 2.8.5 =
+- Fix Chrome transition errors when returning from the WordPress dashboard to login. With Hide Login or username-first login enabled, Tool Kits skips the admin animation when leaving wp-admin for another page on the same site. Transitions between admin screens remain enabled.
 
 = 2.8.4 =
 - On the custom Hide Login URL, select Continue to check your username or email before entering a password. Editing the username clears and hides the password. You can enable this step on wp-login.php under Hide Login. Without JavaScript, WordPress displays its standard login form.

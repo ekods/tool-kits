@@ -23,6 +23,9 @@ function wp_set_auth_cookie($user_id, $remember = false, $secure = '') { $GLOBAL
 function wp_set_current_user($id) {}
 function is_ssl() { return true; }
 function wp_salt($scheme = 'auth') { return 'test-salt'; }
+function wp_get_current_user() { return $GLOBALS['admin']; }
+function wp_get_session_token() { return 'fixture-session'; }
+function check_admin_referer($action) { if (!wp_verify_nonce($_POST['_wpnonce'] ?? '', $action)) wp_die('Forbidden'); }
 function wp_login_url() { return 'https://site.example/wp-login.php'; }
 function login_header($title = '', $message = '', $wp_error = null) { $GLOBALS['otp']['form_error'] = $wp_error instanceof WP_Error ? $wp_error->get_error_message() : ''; }
 function login_footer() { throw new OtpFormRendered($GLOBALS['otp']['form_error'], false); }
@@ -237,6 +240,55 @@ check(wp_stub_catch('tk_otp_save') instanceof WpStubRedirect, 'Saving OTP settin
 $saved = $GLOBALS['wp_stub']['options']['tk_options'];
 check($saved['otp_login_roles'] === array('administrator', 'editor') && $saved['otp_login_expiry_minutes'] === 1 && $saved['otp_login_max_attempts'] === 10
     && $saved['otp_login_resend_cooldown'] === 15 && $saved['otp_login_trusted_days'] === 365, 'OTP settings must be clamped and roles de-duplicated');
+
+// Authenticator enrollment, RFC 6238 vector (six-digit truncation), one-time use and recovery.
+settings();
+$secret = '12345678901234567890';
+check(tk_totp_code($secret, 1) === '287082' && tk_totp_code($secret, 37037036) === '081804', 'RFC 6238 vectors');
+check(tk_totp_base32($secret) === 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 'Manual setup key');
+$cipher = tk_totp_encrypt($secret, 1);
+check(tk_totp_decrypt($cipher, 1) === $secret && tk_totp_decrypt($cipher, 2) === '', 'Secret must be bound to the owner');
+$old = token_of(password_login($admin));
+$codes = tk_totp_issue(1, $cipher);
+check(count(array_unique($codes)) === 8 && strpos(serialize(tk_totp_config(1)), $codes[0]) === false, 'Eight one-time codes');
+check(terminal(verify($old, last_code())), 'Pre-enrollment email challenge must expire');
+$count = count($GLOBALS['otp']['mails']);
+$app = token_of(password_login($admin));
+check(!empty(challenge($app)['app']) && challenge($app)['hash'] === '', 'App challenge without email fallback');
+submit_otp($app, array('tk_otp_action' => 'resend'));
+check(count($GLOBALS['otp']['mails']) === $count, 'App login cannot request email');
+$code = tk_totp_code($secret, intdiv(time(), 30));
+check(verify($app, $code) instanceof WpStubRedirect, 'Valid app login');
+check(!tk_totp_verify(1, $code), 'Reject replay of app code');
+check(verify(token_of(password_login($admin)), $codes[0]) instanceof WpStubRedirect, 'Recovery login succeeds');
+check(!tk_totp_verify(1, $codes[0]), 'Reject used recovery code');
+$next = tk_totp_issue(1, $cipher);
+check(!tk_totp_verify(1, $codes[1]) && tk_totp_verify(1, $next[1]), 'Rotation invalidates previous recovery set');
+tk_totp_delete_user(1);
+check(!tk_totp_config(1) && !tk_totp_verify(1, $next[2]), 'Disabling enrollment invalidates remaining codes');
+
+// Exercise the enrollment form handler without a real session or email.
+settings();
+$GLOBALS['wp_stub']['user']['admin'] = true;
+$admin->user_pass = wp_hash_password('fixture');
+set_transient(tk_totp_setup_key(1), $cipher, 600);
+$form = array('operation' => 'enable', 'tk_current_password' => 'fixture', 'tk_factor_token' => tk_totp_code($secret, intdiv(time(), 30)));
+wp_stub_request(array(), array(), $form);
+check(wp_stub_catch('tk_totp_manage') instanceof WpStubDie && !tk_totp_config(1), 'Setup needs a valid nonce');
+$form['_wpnonce'] = wp_create_nonce('tk_totp_manage');
+wp_stub_request(array(), array(), array('tk_current_password' => 'invalid') + $form);
+check(wp_stub_catch('tk_totp_manage') instanceof WpStubDie && !tk_totp_config(1), 'Setup needs current password');
+// Use a fresh setup key, separate from the replay test above.
+$enroll = random_bytes(20);
+set_transient(tk_totp_setup_key(1), tk_totp_encrypt($enroll, 1), 600);
+$form['tk_factor_token'] = tk_totp_code($enroll, intdiv(time(), 30));
+wp_stub_request(array(), array(), $form);
+$issued = wp_stub_catch('tk_totp_manage');
+check($issued instanceof WpStubDie && $issued->status === 200 && tk_totp_config(1), 'Confirmed enrollment');
+preg_match_all('/[A-F0-9]{5}(?:-[A-F0-9]{5}){3}/', $issued->getMessage(), $matches);
+check(count($matches[0]) === 8 && !get_transient(tk_totp_setup_key(1)), 'Recovery set displayed once and pending key cleared');
+wp_stub_request(array(), array(), array('operation' => 'disable', 'tk_factor_token' => $matches[0][1]) + $form);
+check(wp_stub_catch('tk_totp_manage')->status === 200 && !tk_totp_config(1), 'Return to email with recovery code and password');
 
 // 9. API logins cannot complete the OTP form, and the kill switch turns OTP off.
 settings();

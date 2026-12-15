@@ -21,6 +21,7 @@ function tk_update_options(array $values) { foreach ($values as $key => $value) 
 // helpers.php without trusted proxies: the client IP is REMOTE_ADDR.
 function tk_get_ip() { return $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'; }
 function tk_post($key, $default = '') { return $_POST[$key] ?? $default; }
+function tk_login_password_post() { return isset($_POST['log'], $_POST['pwd']) || isset($_POST['woocommerce-login-nonce'], $_POST['username'], $_POST['password']); }
 function tk_update_posted_flag($option, $field) { if (isset($_POST[$field]) || in_array($field, (array) ($_POST['tk_switches'] ?? array()), true)) { tk_update_option($option, !empty($_POST[$field]) ? 1 : 0); } }
 function get_transient($key) { return $GLOBALS['cache'][$key] ?? false; }
 function set_transient($key, $value, $ttl) { $GLOBALS['cache'][$key] = $value; }
@@ -293,6 +294,12 @@ for ($i = 0; $i < 5; $i++) { check_captcha(!tk_captcha_rate_limited('verify'), '
 check_captcha(tk_captcha_rate_limited('verify'), 'Repeated verification was not rate limited');
 $_SERVER['HTTP_X_FORWARDED_FOR'] = '203.0.113.77';
 check_captcha(tk_captcha_rate_limited('verify'), 'Forging a forwarded IP bypassed rate limiting');
+unset($_SERVER['HTTP_X_FORWARDED_FOR']); $cache = array(); $saved_agent = $_SERVER['HTTP_USER_AGENT'] ?? null;
+for ($i = 0; $i < 50; $i++) { $_SERVER['HTTP_USER_AGENT'] = 'rotating-' . $i; check_captcha(!tk_captcha_rate_limited('submit'), 'Per-IP limit blocked too early'); }
+$_SERVER['HTTP_USER_AGENT'] = 'rotating-fresh';
+check_captcha(tk_captcha_rate_limited('submit'), 'Rotating the User-Agent bypassed the per-IP limit');
+if ($saved_agent === null) { unset($_SERVER['HTTP_USER_AGENT']); } else { $_SERVER['HTTP_USER_AGENT'] = $saved_agent; }
+$cache = array();
 $options['captcha_max_attempts'] = 100;
 $uri = tk_captcha_image_uri('ABC234');
 $decoded = base64_decode(substr($uri, strpos($uri, ',') + 1));
@@ -345,6 +352,11 @@ check_captcha(tk_captcha_validate($user) instanceof WP_Error, 'Checkbox proof by
 $login = fixture_challenge();
 $_POST = array('log' => 'member', 'pwd' => 'password', 'tk_captcha_token' => $login['token'], 'tk_captcha_answer' => strtolower($login['code']));
 check_captcha(tk_captcha_validate($user) === $user, 'Correct Classic code was rejected on the login form');
+$_POST = array('username' => 'member', 'password' => 'password', 'woocommerce-login-nonce' => 'n');
+check_captcha(tk_captcha_validate($user) instanceof WP_Error, 'WooCommerce login skipped the CAPTCHA');
+$login = fixture_challenge();
+$_POST = array('username' => 'member', 'password' => 'password', 'woocommerce-login-nonce' => 'n', 'tk_captcha_token' => $login['token'], 'tk_captcha_answer' => $login['code']);
+check_captcha(tk_captcha_validate($user) === $user, 'Correct code was rejected on the WooCommerce login form');
 $options['captcha_type'] = 'checkbox';
 fixture_challenge('checkbox');
 $base_login = tk_captcha_required_bits();

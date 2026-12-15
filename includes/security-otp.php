@@ -1,7 +1,13 @@
 <?php
 if (!defined('ABSPATH')) { exit; }
 
+require_once __DIR__ . '/security-totp.php';
+
 function tk_otp_init(): void {
+    add_action('admin_menu', 'tk_totp_menu');
+    add_action('admin_post_tk_totp_manage', 'tk_totp_manage');
+    add_action('delete_user', 'tk_totp_delete_user');
+    add_action('tk_security_events_maintenance', 'tk_totp_cleanup');
     add_filter('authenticate', 'tk_otp_maybe_require_challenge', 60, 3);
     add_action('login_form_tk_otp', 'tk_otp_login_form_handler');
     add_action('admin_post_tk_otp_save', 'tk_otp_save');
@@ -47,6 +53,11 @@ function tk_otp_maybe_require_challenge($user, $username, $password) {
     $challenge = tk_otp_create_challenge((int) $user->ID, $remember, $redirect_to);
     if (empty($challenge['token'])) {
         return new WP_Error('tk_otp_failed', __('Could not create OTP challenge. Please try again.', 'tool-kits'));
+    }
+    if (!empty($challenge['app'])) {
+        tk_otp_log('app_requested', (int) $user->ID, 'Authenticator code requested.');
+        wp_safe_redirect(tk_otp_challenge_url($challenge['token']));
+        exit;
     }
     if (!tk_otp_send_code($user, $challenge)) {
         tk_otp_log('send_failed', (int) $user->ID, 'Failed to send login OTP email.');
@@ -97,12 +108,15 @@ function tk_otp_record_failure(int $user_id): void {
 
 function tk_otp_create_challenge(int $user_id, bool $remember, string $redirect_to): array {
     $token = wp_generate_password(32, false, false);
-    $code = (string) random_int(100000, 999999);
+    $app = tk_totp_config($user_id);
+    $code = $app ? '' : (string) random_int(100000, 999999);
     $ttl = max(1, min(30, (int) tk_get_option('otp_login_expiry_minutes', 5))) * MINUTE_IN_SECONDS;
     $challenge = array(
         'token' => $token,
         'user_id' => $user_id,
-        'hash' => wp_hash_password($code),
+        'app' => $app['generation'] ?? '',
+        'checks' => $GLOBALS['tk_login_steps'] ?? array(),
+        'hash' => $app ? '' : wp_hash_password($code),
         'expires_at' => time() + $ttl,
         'attempts' => 0,
         'remember' => $remember ? 1 : 0,
@@ -160,11 +174,17 @@ function tk_otp_login_form_handler(): void {
         tk_otp_render_login_form($token, __('User account not found. Please login again.', 'tool-kits'), '', true);
     }
 
+    $GLOBALS['tk_login_steps'] = $challenge['checks'] ?? array();
+    $config = tk_totp_config((int) $user->ID);
+    if (($challenge['app'] ?? '') !== ($config['generation'] ?? '') || ($challenge['expires_at'] ?? 0) <= time()) {
+        delete_transient('tk_otp_' . $token);
+        tk_otp_render_login_form($token, __('Please log in again.', 'tool-kits'), '', true);
+    }
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $posted_action = isset($_POST['tk_otp_action']) ? sanitize_key((string) wp_unslash($_POST['tk_otp_action'])) : 'verify';
         if (!isset($_POST['_wpnonce']) || !wp_verify_nonce(sanitize_text_field((string) wp_unslash($_POST['_wpnonce'])), 'tk_otp_' . $token)) {
             $error = __('Security check failed. Please try again.', 'tool-kits');
-        } elseif ($posted_action === 'resend') {
+        } elseif ($posted_action === 'resend' && empty($challenge['app'])) {
             [$challenge, $message, $error] = tk_otp_handle_resend($token, $challenge, $user);
         } else {
             tk_otp_handle_verify($token, $challenge, $user);
@@ -204,7 +224,7 @@ function tk_otp_handle_resend(string $token, array $challenge, WP_User $user): a
 }
 
 function tk_otp_handle_verify(string $token, array $challenge, WP_User $user): void {
-    $code = isset($_POST['tk_otp_code']) ? preg_replace('/\D+/', '', (string) wp_unslash($_POST['tk_otp_code'])) : '';
+    $code = is_string($_POST['tk_otp_code'] ?? null) ? str_replace(' ', '', trim(wp_unslash($_POST['tk_otp_code']))) : '';
     $max_attempts = max(1, min(10, (int) tk_get_option('otp_login_max_attempts', 5)));
     $attempts = (int) ($challenge['attempts'] ?? 0) + 1;
 
@@ -213,7 +233,10 @@ function tk_otp_handle_verify(string $token, array $challenge, WP_User $user): v
         tk_otp_render_login_form($token, __('Too many invalid OTP attempts. Please try again later.', 'tool-kits'), '', true);
     }
 
-    if ($code !== '' && wp_check_password($code, (string) ($challenge['hash'] ?? ''), (int) $user->ID)) {
+    $valid = !empty($challenge['app']) ? tk_totp_verify((int) $user->ID, $code)
+        : (preg_match('/^[0-9]{6}$/D', $code) && wp_check_password($code, (string) ($challenge['hash'] ?? ''), (int) $user->ID));
+    if ($valid) {
+        if (function_exists('tk_login_step')) tk_login_step('otp', 'passed');
         delete_transient('tk_otp_' . $token);
         delete_transient(tk_otp_failure_key((int) $user->ID));
         wp_set_auth_cookie((int) $user->ID, !empty($challenge['remember']), is_ssl());
@@ -228,6 +251,10 @@ function tk_otp_handle_verify(string $token, array $challenge, WP_User $user): v
     }
 
     tk_otp_record_failure((int) $user->ID);
+    if (function_exists('tk_login_record_denial')) {
+        tk_login_step('otp', 'failed');
+        tk_login_log_insert($user->user_login, 0, 'failed', 'otp_invalid');
+    }
     if ($attempts >= $max_attempts || tk_otp_user_locked((int) $user->ID)) {
         delete_transient('tk_otp_' . $token);
         tk_otp_log('locked', (int) $user->ID, 'OTP challenge locked after too many attempts.');
@@ -243,6 +270,8 @@ function tk_otp_handle_verify(string $token, array $challenge, WP_User $user): v
 
 function tk_otp_render_login_form(string $token, string $error = '', string $message = '', bool $terminal = false, array $challenge = array()): void {
     $title = __('Login Verification', 'tool-kits');
+    $app = !empty($challenge['app']);
+    if ($app && $message === '') $message = __('Enter the current code from your authenticator app or a single-use recovery code.', 'tool-kits');
     $notice = $message !== '' ? '<p class="message">' . esc_html($message) . '</p>' : '<p class="message">' . esc_html__('Enter the verification code sent to your email.', 'tool-kits') . '</p>';
     $wp_error = new WP_Error();
     if ($error !== '') {
@@ -258,7 +287,7 @@ function tk_otp_render_login_form(string $token, string $error = '', string $mes
             <input type="hidden" name="tk_otp_action" value="verify">
             <p>
                 <label for="tk_otp_code"><?php esc_html_e('Verification Code', 'tool-kits'); ?></label>
-                <input type="text" name="tk_otp_code" id="tk_otp_code" class="input" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" required>
+                <input type="text" name="tk_otp_code" id="tk_otp_code" class="input" autocomplete="one-time-code" <?php echo $app ? 'maxlength="23"' : 'inputmode="numeric" pattern="[0-9]*" maxlength="6"'; ?> required>
             </p>
             <?php if ($trusted_days > 0) : ?>
                 <p class="forgetmenot"><label><input name="tk_otp_trust_device" type="checkbox" value="1"> <?php printf(esc_html__('Trust this device for %d days', 'tool-kits'), $trusted_days); ?></label></p>
@@ -267,13 +296,14 @@ function tk_otp_render_login_form(string $token, string $error = '', string $mes
                 <button type="submit" class="button button-primary button-large"><?php esc_html_e('Verify Login', 'tool-kits'); ?></button>
             </p>
         </form>
+        <?php if (!$app) : ?>
         <form action="<?php echo esc_url(tk_otp_challenge_url($token)); ?>" method="post" style="margin-top:10px;">
             <?php wp_nonce_field('tk_otp_' . $token); ?>
             <input type="hidden" name="tk_otp_token" value="<?php echo esc_attr($token); ?>">
             <input type="hidden" name="tk_otp_action" value="resend">
             <button type="submit" class="button"><?php esc_html_e('Resend Code', 'tool-kits'); ?></button>
         </form>
-        <?php
+        <?php endif;
     else :
         ?>
         <p><a href="<?php echo esc_url(wp_login_url()); ?>"><?php esc_html_e('Back to login', 'tool-kits'); ?></a></p>
@@ -325,7 +355,7 @@ function tk_otp_set_trusted_cookie(WP_User $user): void {
 }
 
 function tk_otp_trusted_mac(WP_User $user, int $expires): string {
-    return hash_hmac('sha256', (int) $user->ID . '|' . $expires . '|' . substr((string) $user->user_pass, -12), wp_salt('auth'));
+    return hash_hmac('sha256', (int) $user->ID . '|' . $expires . '|' . substr((string) $user->user_pass, -12) . (tk_totp_config((int) $user->ID)['generation'] ?? ''), wp_salt('auth'));
 }
 
 function tk_otp_log(string $event, int $user_id, string $message): void {
@@ -351,7 +381,7 @@ function tk_render_otp_page(): void {
     ?>
     <div class="wrap tk-wrap">
         <?php tk_render_header_branding(); ?>
-        <?php tk_render_page_hero('OTP Login', 'Require email verification codes after valid username and password authentication.', 'dashicons-email-alt'); ?>
+        <?php tk_render_page_hero('OTP Login', 'Verify logins with an authenticator app or email.', 'dashicons-email-alt'); ?>
         <?php if (isset($_GET['tk_saved']) && sanitize_key((string) $_GET['tk_saved']) === '1') : ?>
             <?php tk_notice('OTP Login settings saved.', 'success'); ?>
         <?php endif; ?>
@@ -360,7 +390,7 @@ function tk_render_otp_page(): void {
             <input type="hidden" name="action" value="tk_otp_save">
             <div class="tk-card">
                 <h2>OTP Flow</h2>
-                <?php tk_render_switch('otp_login_enabled', 'Enable OTP Login', 'After a valid password, selected roles must verify a one-time email code.', (int) tk_get_option('otp_login_enabled', 0)); ?>
+                <?php tk_render_switch('otp_login_enabled', 'Enable OTP Login', 'Selected roles verify by email until they enroll under Users or Profile → Authenticator app. App users can use single-use recovery codes.', (int) tk_get_option('otp_login_enabled', 0)); ?>
                 <p class="description">Emergency bypass: set <code>define('TOOLKITS_DISABLE_OTP', true);</code> in <code>wp-config.php</code>.</p>
                 <h3>Protected Roles</h3>
                 <div class="tk-grid tk-grid-3">

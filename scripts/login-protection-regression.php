@@ -141,6 +141,14 @@ check(lock_ttl() === 0, 'A disabled auto-block must not lock');
 reset_state(array('security_auto_block_user_agents' => 'python-requests'));
 check(code(login_post(VISITOR, null, array('HTTP_USER_AGENT' => 'Python-Requests/2.31'))) === 'tk_auto_blocked_user_agent' && tk_rate_limit_is_blocked(VISITOR), 'Blocked tool user agents must be blocked');
 
+reset_state(array('rate_limit_enabled' => 1, 'rate_limit_max_attempts' => 1, 'security_auto_block_threshold' => 2));
+$GLOBALS['failed_count'] = 20;
+foreach (array('captcha_invalid', 'captcha_missing', 'test_cookie', 'tk_otp_send_failed', 'service_unavailable', 'tk_rate_limited') as $reason) {
+    login_post(VISITOR, new WP_Error($reason, ''));
+    failed_login($reason);
+    check(!lock_ttl() && !get_transient(tk_rate_limit_key()), 'Non-credential event must not start an IP lock: ' . $reason);
+}
+
 // 4. Bad usernames and the Origin/Referer guard.
 reset_state(array('security_auto_block_enabled' => 0));
 check(code(login_post(VISITOR, null, array(), 'Root ')) === 'tk_blocked_bad_username' && lock_ttl() === 15 * 60, 'A non-existent bad username must get a progressive lock, not a permanent block');

@@ -97,6 +97,7 @@
             next.dataset.tkCaptchaExpires = String(Date.now() + 300000);
             if (!field.isConnected) return;
             field.replaceWith(next);
+            scheduleLoginRefresh(next);
             status(next, message);
             return next;
         }).catch(function (error) {
@@ -187,13 +188,38 @@
         form?.querySelectorAll('.tk-captcha-field').forEach(function (field) { refresh(field); });
     });
 
+    // Renew an expired challenge without submitting the form or resetting credentials.
+    // An idle or hidden tab waits for the user instead of issuing endless challenges.
+    let lastActivity = Date.now();
+    function refreshExpiredLogin() {
+        const field = document.querySelector('#loginform .tk-captcha-field[data-tk-captcha-ready="1"]');
+        if (!field || document.hidden || !field.getClientRects().length || field.dataset.tkCaptchaVerifying === '1') return;
+        if (Number(field.dataset.tkCaptchaExpires) <= Date.now()) refresh(field, config.required);
+    }
+    function scheduleLoginRefresh(field) {
+        if (!field.closest('#loginform')) return;
+        const delay = Number(field.dataset.tkCaptchaExpires) - Date.now();
+        if (!Number.isFinite(delay)) return;
+        window.setTimeout(function () {
+            if (field.isConnected && Date.now() - lastActivity < 300000) refreshExpiredLogin();
+        }, Math.max(0, delay + 50));
+    }
     function scan(root) {
         root.querySelectorAll('.tk-captcha-field').forEach(function (field) {
             if (!field.dataset.tkCaptchaReady) refresh(field);
+            else scheduleLoginRefresh(field);
         });
     }
     function init() {
         scan(document);
+        const login = document.getElementById('loginform');
+        if (login) {
+            ['focusin', 'input', 'pointerdown'].forEach(function (event) {
+                login.addEventListener(event, function () { lastActivity = Date.now(); refreshExpiredLogin(); });
+            });
+            document.addEventListener('visibilitychange', refreshExpiredLogin);
+            window.addEventListener('pageshow', refreshExpiredLogin);
+        }
         new MutationObserver(function (records) {
             records.forEach(function (record) {
                 record.addedNodes.forEach(function (node) {

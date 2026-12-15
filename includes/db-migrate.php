@@ -1,6 +1,8 @@
 <?php
 if (!defined('ABSPATH')) { exit; }
 
+require_once __DIR__ . '/db-import.php';
+
 function tk_db_migrate_init() {
     add_action('admin_post_tk_db_export', 'tk_db_export_handler');
     add_action('admin_post_tk_db_run_replace', 'tk_db_run_find_replace_handler');
@@ -741,26 +743,9 @@ function tk_db_render_pairs_summary(array $pairs): void {
     echo '</ul></div>';
 }
 
-function tk_db_import_status_message(): string {
-    $summary = get_transient('tk_db_import_last_summary');
-    if (!is_array($summary)) {
-        return '';
-    }
-
-    delete_transient('tk_db_import_last_summary');
-
-    $message = isset($summary['message']) ? (string) $summary['message'] : '';
-    $file_name = isset($summary['file_name']) ? (string) $summary['file_name'] : '';
-
-    if ($message === '') {
-        return '';
-    }
-
-    if ($file_name !== '') {
-        $message .= ' File: ' . $file_name . '.';
-    }
-
-    return $message;
+function tk_db_import_limit(): int {
+    $limit = defined('TK_DB_IMPORT_MAX_BYTES') ? (int) TK_DB_IMPORT_MAX_BYTES : 64 * 1024 * 1024;
+    return $limit > 0 ? min($limit, wp_max_upload_size()) : wp_max_upload_size();
 }
 
 function tk_db_prefix_status_message(): string {
@@ -827,10 +812,19 @@ function tk_render_db_tools_page() {
     $prefix_msg = isset($_GET['tk_prefix_msg']) ? sanitize_text_field((string) $_GET['tk_prefix_msg']) : '';
     $prefix_error_code = isset($_GET['tk_err']) ? sanitize_key((string) $_GET['tk_err']) : '';
     $prefix_error_msg = isset($_GET['tk_err_msg']) ? sanitize_text_field((string) $_GET['tk_err_msg']) : '';
-    $import_msg = isset($_GET['tk_import_msg']) ? sanitize_text_field((string) $_GET['tk_import_msg']) : '';
-    $import_status = isset($_GET['tk_import_status']) ? sanitize_key((string) $_GET['tk_import_status']) : '';
-    if ($import_msg === '' && $import_status !== '') {
-        $import_msg = tk_db_import_status_message();
+    $import_msg = '';
+    $import_status = 'info';
+    if (isset($_GET['tk_import_result'])) {
+        $key = 'tk_db_import_result_' . get_current_user_id();
+        $summary = get_transient($key);
+        delete_transient($key);
+        if (is_array($summary)) {
+            $import_msg = (string) $summary['message'];
+            $import_status = (string) $summary['status'];
+        } else {
+            $import_msg = 'The import report has expired. Check the active tables before retrying.';
+            $import_status = 'warning';
+        }
     }
     $local_prod_msg = isset($_GET['tk_local_prod_msg']) ? sanitize_text_field((string) $_GET['tk_local_prod_msg']) : '';
     $local_prod_status = isset($_GET['tk_local_prod_status']) ? sanitize_key((string) $_GET['tk_local_prod_status']) : '';
@@ -982,12 +976,13 @@ function tk_render_db_tools_page() {
                 </div>
                 <div class="tk-card tk-tab-panel<?php echo $active_tab === 'import-db' ? ' is-active' : ''; ?>" data-panel-id="import-db">
                     <h2 style="margin-bottom:8px;">Database Import</h2>
-                    <p class="description" style="margin-bottom:24px;">Upload a <code>.sql</code> or <code>.sql.gz</code> file to overwrite the current database.</p>
+                    <p class="description" style="margin-bottom:24px;">Database Tools works without license activation. Check a trusted backup first. An import can overwrite content, users and settings. Back up the destination before importing.</p>
                     
                     <?php if ($import_msg !== '') : ?>
-                        <?php tk_notice($import_msg, $import_status === 'ok' ? 'success' : 'error'); ?>
+                        <?php tk_notice(esc_html($import_msg), $import_status); ?>
                     <?php endif; ?>
 
+                    <?php tk_db_import_render_content_check($active_tab === 'import-db'); ?>
                     <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" enctype="multipart/form-data">
                         <?php tk_nonce_field('tk_db_import'); ?>
                         <input type="hidden" name="action" value="tk_db_import">
@@ -998,10 +993,12 @@ function tk_render_db_tools_page() {
                             <div style="margin-bottom:20px;">
                                 <input type="file" name="sql_file" accept=".sql,.gz" required style="font-size:13px;">
                             </div>
-                            <p class="description"><?php _e('Supported formats: .sql, .sql.gz (Max file size: ', 'tool-kits'); ?><?php echo size_format(wp_max_upload_size()); ?>)</p>
+                            <p class="description"><?php _e('Supported formats: .sql, .sql.gz (Max file size: ', 'tool-kits'); ?><?php echo esc_html(size_format(tk_db_import_limit())); ?>)</p>
                         </div>
 
-                        <button class="button button-primary button-hero" style="width:100%" data-confirm="Importing will overwrite data in the database. Continue?">Start Database Import</button>
+                        <button type="submit" name="tk_import_mode" value="check" class="button button-primary">Check SQL File</button>
+                        <button type="submit" name="tk_import_mode" value="import" class="button" data-confirm="Import into the active WordPress tables? This can overwrite content, users and settings. Check the SQL file and back up this site first.">Start Database Import</button>
+                        <p class="description">Check SQL File previews the table mapping and counts statements without running them. To import later, select the file again.</p>
                     </form>
                 </div>
                 <div class="tk-card tk-tab-panel<?php echo $active_tab === 'change-prefix' ? ' is-active' : ''; ?>" data-panel-id="change-prefix">
@@ -1254,158 +1251,29 @@ function tk_db_export_handler() {
 function tk_db_import_handler() {
     tk_require_admin_post('tk_db_import');
 
-    if (empty($_FILES['sql_file']) || !is_array($_FILES['sql_file'])) {
-        wp_safe_redirect(add_query_arg(array(
-            'page' => 'tool-kits-db',
-            'tk_tab' => 'import-db',
-            'tk_import_status' => 'fail',
-            'tk_import_msg' => 'No file uploaded.',
-        ), admin_url('admin.php')));
-        exit;
-    }
-
-    $file = $_FILES['sql_file'];
-    if (!empty($file['error'])) {
-        wp_safe_redirect(add_query_arg(array(
-            'page' => 'tool-kits-db',
-            'tk_tab' => 'import-db',
-            'tk_import_status' => 'fail',
-            'tk_import_msg' => 'Upload failed.',
-        ), admin_url('admin.php')));
-        exit;
-    }
-
-    $max_bytes = defined('TK_DB_IMPORT_MAX_BYTES') ? (int) TK_DB_IMPORT_MAX_BYTES : 64 * 1024 * 1024;
-    $uploaded_size = isset($file['size']) ? (int) $file['size'] : 0;
-    if ($max_bytes > 0 && $uploaded_size > $max_bytes) {
-        wp_safe_redirect(add_query_arg(array(
-            'page' => 'tool-kits-db',
-            'tk_tab' => 'import-db',
-            'tk_import_status' => 'fail',
-            'tk_import_msg' => 'Upload is too large.',
-        ), admin_url('admin.php')));
-        exit;
-    }
-
-    // WordPress maps .gz to application/x-gzip while finfo reports application/gzip, so its own
-    // type check rejects every .sql.gz. Check the extension and content here instead.
-    $original_name = strtolower(isset($file['name']) ? (string) $file['name'] : '');
-    $is_gz_upload = substr($original_name, -7) === '.sql.gz';
-    $head = (string) @file_get_contents(isset($file['tmp_name']) ? (string) $file['tmp_name'] : '', false, null, 0, 8192);
-    $valid_upload = $is_gz_upload
-        ? strncmp($head, "\x1f\x8b", 2) === 0
-        : substr($original_name, -4) === '.sql' && $head !== '' && strpos($head, "\0") === false;
-    if (!$valid_upload) {
-        wp_safe_redirect(add_query_arg(array(
-            'page' => 'tool-kits-db',
-            'tk_tab' => 'import-db',
-            'tk_import_status' => 'fail',
-            'tk_import_msg' => 'Upload a valid .sql or .sql.gz file.',
-        ), admin_url('admin.php')));
-        exit;
-    }
-    $uploaded = wp_handle_upload($file, array(
-        'test_form' => false,
-        'test_type' => false,
-        'mimes' => array('sql' => 'text/plain', 'gz' => 'application/gzip'),
-    ));
-    if (isset($uploaded['error'])) {
-        wp_safe_redirect(add_query_arg(array(
-            'page' => 'tool-kits-db',
-            'tk_tab' => 'import-db',
-            'tk_import_status' => 'fail',
-            'tk_import_msg' => $uploaded['error'],
-        ), admin_url('admin.php')));
-        exit;
-    }
-
-    $uploaded_path = isset($uploaded['file']) ? (string) $uploaded['file'] : '';
-    $file_name = $uploaded_path !== '' ? basename($uploaded_path) : '';
-    // The dump must not stay in the public uploads/YYYY/MM folder while (or if) the import runs:
-    // move it into the protected export dir under an unguessable name, and delete it even on a fatal/timeout.
-    $path = tk_db_export_temp_dir() . 'import-' . wp_generate_password(20, false, false) . (substr($uploaded_path, -3) === '.gz' ? '.sql.gz' : '.sql');
-    if ($uploaded_path === '' || !@rename($uploaded_path, $path)) {
-        if ($uploaded_path !== '' && file_exists($uploaded_path)) {
-            @unlink($uploaded_path);
-        }
-        wp_safe_redirect(add_query_arg(array(
-            'page' => 'tool-kits-db',
-            'tk_tab' => 'import-db',
-            'tk_import_status' => 'fail',
-            'tk_import_msg' => 'Could not move the uploaded file to a protected folder.',
-        ), admin_url('admin.php')));
-        exit;
-    }
-    register_shutdown_function(static function () use ($path) {
-        if (file_exists($path)) {
-            @unlink($path);
-        }
-    });
-    $result = tk_db_import_sql_file($path);
-    if ($path !== '' && file_exists($path)) {
-        @unlink($path);
-    }
-    $msg = $result['message'] ?? 'Import complete.';
-    $status = !empty($result['ok']) ? 'ok' : 'fail';
-    set_transient('tk_db_import_last_summary', array(
-        'status'    => $status,
-        'message'   => $msg,
-        'file_name' => $file_name,
-    ), MINUTE_IN_SECONDS * 10);
-    wp_safe_redirect(add_query_arg(array(
-        'page' => 'tool-kits-db',
-        'tk_tab' => 'import-db',
-        'tk_import_status' => $status,
-        'tk_import_msg' => $msg,
-    ), admin_url('admin.php')));
-    exit;
-}
-
-function tk_db_import_sql_file(string $path): array {
-    global $wpdb;
-    if ($path === '' || !is_readable($path)) {
-        return array('ok' => false, 'message' => 'Import file not readable.');
-    }
-    @set_time_limit(0);
-    $is_gz = substr($path, -3) === '.gz';
-    $handle = $is_gz ? @gzopen($path, 'rb') : @fopen($path, 'rb');
-    if (!$handle) {
-        return array('ok' => false, 'message' => 'Failed to open import file.');
-    }
-
-    $state = tk_db_sql_scan_state();
-    $queries = 0;
-    $errors = 0;
-    $last_error = '';
-
-    while (true) {
-        $line = $is_gz ? gzgets($handle) : fgets($handle);
-        $statements = $line === false ? tk_db_sql_scan_finish($state) : tk_db_sql_scan_line($line, $state);
-        foreach ($statements as $statement) {
-            $res = $wpdb->query($statement);
-            if ($res === false) {
-                $errors++;
-                $last_error = $wpdb->last_error;
-            } else {
-                $queries++;
-            }
-        }
-        if ($line === false) {
-            break;
-        }
-    }
-
-    if ($is_gz) {
-        gzclose($handle);
+    $file = $_FILES['sql_file'] ?? array();
+    $path = $file['tmp_name'] ?? '';
+    $name = is_string($file['name'] ?? null) ? strtolower($file['name']) : '';
+    $gzip = substr($name, -7) === '.sql.gz';
+    if (!empty($file['error']) || !is_string($path) || !is_uploaded_file($path)) {
+        $result = array('message' => 'No valid file received. Check the upload limit.');
+    } elseif (filesize($path) > tk_db_import_limit()) {
+        $result = array('message' => 'Upload is too large.');
     } else {
-        fclose($handle);
+        $head = (string) @file_get_contents($path, false, null, 0, 8192);
+        $valid = $gzip
+            ? strncmp($head, "\x1f\x8b", 2) === 0
+            : substr($name, -4) === '.sql' && $head !== '' && strpos($head, "\0") === false;
+        $preview = ($_POST['tk_import_mode'] ?? '') !== 'import';
+        $result = $valid ? tk_db_import_sql_file($path, $preview, $gzip)
+            : array('message' => 'Upload a valid .sql or .sql.gz file.');
     }
-
-    if ($errors > 0) {
-        $message = 'Import completed with errors. Queries: ' . $queries . '. Last error: ' . $last_error;
-        return array('ok' => false, 'message' => $message);
-    }
-    return array('ok' => true, 'message' => 'Import completed. Queries: ' . $queries);
+    set_transient('tk_db_import_result_' . get_current_user_id(), array(
+        'message' => $result['message'],
+        'status' => $result['status'] ?? 'error',
+    ), 10 * MINUTE_IN_SECONDS);
+    wp_safe_redirect(admin_url('admin.php?page=tool-kits-db&tk_tab=import-db&tk_import_result=1'));
+    exit;
 }
 
 function tk_db_sql_scan_state(): array {

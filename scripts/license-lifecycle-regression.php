@@ -21,7 +21,7 @@ if (!isset($argv[1])) {
     $expired = tk_test_license_receipt($settings, array('issued_at' => time() - 3600, 'expires_at' => time() - 1));
     $queue = array('status' => 'running', 'offset' => 4, 'total' => 10);
     $state = array('tk_options' => $settings, 'tk_report_image_opt_queue' => $queue,
-        'tk_security_events_schema_version' => '1', 'tk_login_log_schema_version' => '2', 'expired_receipt_fixture' => $expired);
+        'tk_security_events_schema_version' => '1', 'tk_login_log_schema_version' => '3', 'expired_receipt_fixture' => $expired);
     file_put_contents($root . '/state.json', json_encode($state));
     $command = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' ';
     try {

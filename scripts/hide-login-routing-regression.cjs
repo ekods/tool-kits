@@ -67,6 +67,9 @@ echo '<html><head>'; fixture_run('login_head'); echo '</head><body><form action=
                 }
             }
         }
+        const strict = await fetch(origin + '/staff-door-7b9c/', {headers: {'X-Fixture-Require-Origin': '1'}});
+        assert.equal(strict.headers.get('referrer-policy'), 'strict-origin');
+        assert.match(await strict.text(), /name="referrer" content="strict-origin"/);
         for (const role of ['', 'customer']) {
             for (const route of ['/', '/admissions', '/my-account/', '/my-account/lost-password/', '/checkout/', '/wp-admin/admin-ajax.php', '/wp-admin/admin-post.php']) {
                 const response = await fetch(origin + route, {headers: {'X-Fixture-Role': role}});

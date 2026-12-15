@@ -22,6 +22,7 @@ function field(type, owner) {
         getAttribute(key) { return this.attributes[key]; },
         setAttribute(key, value) { this.attributes[key] = value; },
         removeAttribute(key) { delete this.attributes[key]; },
+        closest() { return null; },
         matches(selector) { return selector === '.tk-captcha-field'; },
         querySelector(selector) {
             return { '.tk-captcha-status': this.output, '.tk-captcha-puzzle': this.puzzle,
@@ -59,7 +60,7 @@ const context = vm.createContext({
         minSeconds: 1, loading: 'Loading', required: 'Required', incorrect: 'Incorrect', verifyFailed: 'Check the box again', refreshFailed: 'Refresh failed', tooFast: 'Wait', rateLimited: 'Rate limited' },
         setTimeout(resolve, ms) { now += ms; resolve(); },
     },
-    document: { readyState: 'loading', body: {},
+    document: { readyState: 'loading', body: {}, getElementById() { return null; },
         addEventListener(event, handler, capture) { listeners[event] = handler; if (event === 'submit') assert.equal(capture, true); },
         querySelectorAll() { return forms.flatMap(form => form.fields); },
         createElement(tag) {

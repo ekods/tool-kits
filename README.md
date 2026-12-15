@@ -325,6 +325,19 @@ For login endpoint protection and bot lockout workflows.
 - Login honey trap for common bot paths when Hide Login is active.
 - 404 scanner trap for repeated probes against sensitive paths.
 
+#### 6.4) Login Diagnostics and authenticators
+
+- Open **Security → Login Diagnostics** with administrator and Tool Kits access. The last 30 login records show observed stages. A redirect means WordPress issued it. Confirm dashboard access in the browser. Early denials are grouped for one minute per IP and reason.
+- Password limits reserve one attempt before validation and release that reservation on success. The username endpoint and Form Guard retain their own request budgets. CAPTCHA and service errors do not add to the credential failure total.
+- Enable OTP and choose protected roles. Each protected user opens **Users or Profile → Authenticator app** over HTTPS. Enter the manual key into a time-based authenticator (SHA-1, six digits, 30 seconds). Confirm with the current password and app code, then store the eight recovery codes offline. Each code works once. Regeneration invalidates the previous set.
+- App enrollment requires Sodium. Restore the original WordPress salts when migrating, or arrange a recovery code before changing salts. On a new site or after a salt change, use a recovery code and password to return to email, then enroll again. Never paste a setup key into an external QR service.
+- Run **Health Center** to check local login conflicts and peak memory and buffer occupancy on the uncached homepage. Test real proxy and CDN rules on staging. Keep the login path outside external page caches.
+- The collector summary adds three counts (recorded failures and restrictions over the preceding 24 hours, and current permanent IP block entries). Restrictions are included in failures. No per-user diagnostic trace is sent.
+
+#### 6.5) Safe updates
+
+The GitHub updater verifies the tagged release ZIP digest, plugin headers, runtime minimums, file structure and available disk space before installation. Enable PHP ZipArchive. If GitHub cannot supply a digest the verified update stops. On WordPress 6.3 or later, the Plugins screen offers a confirmed rollback to the previously installed release if its version was recorded. The old tagged ZIP and digest must still exist. Back up files and the database first. Rollback only replaces plugin files. Check OTP compatibility and maintain a recovery channel before reverting.
+
 #### 7) SMTP
 
 For reliable WordPress email delivery.

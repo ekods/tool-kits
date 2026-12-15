@@ -1,13 +1,17 @@
 <?php
 if (!defined('ABSPATH')) exit;
+require_once __DIR__ . '/login-diagnostics.php';
 
 /**
  * Login activity logger
  */
 
 function tk_login_log_init() {
+    add_filter('wp_redirect', 'tk_login_observe_redirect', PHP_INT_MAX);
+    add_filter('login_redirect', 'tk_login_diagnostics_redirect', PHP_INT_MAX, 3);
     add_filter('authenticate', 'tk_login_log_auto_block_authenticate', 5, 3);
     add_filter('authenticate', 'tk_login_security_guard_authenticate', 8, 3);
+    add_filter('wp_login_errors', 'tk_login_security_form_notice', PHP_INT_MAX);
     add_filter('login_errors', 'tk_login_security_obfuscate_errors', 999);
     add_action('wp_login_failed', 'tk_login_log_failed', 10, 2);
     add_action('wp_login', 'tk_login_log_success', 10, 2);
@@ -22,8 +26,8 @@ function tk_login_log_table() {
 }
 
 function tk_login_log_install_table() {
-    // 2: indexes for the dashboard's time/status/IP aggregates.
-    $schema_version = '2';
+    // 3: bounded, per-request login stage outcomes.
+    $schema_version = '3';
     if ((string) get_option('tk_login_log_schema_version', '') === $schema_version) {
         return;
     }
@@ -39,6 +43,7 @@ function tk_login_log_install_table() {
         location VARCHAR(191),
         agent VARCHAR(255),
         reason VARCHAR(191),
+        checks TEXT,
         status VARCHAR(20),
         PRIMARY KEY  (id),
         KEY time (time),
@@ -49,7 +54,7 @@ function tk_login_log_install_table() {
     dbDelta($sql);
     $table = tk_login_log_table();
     $found = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $table));
-    if (is_string($found) && $found === $table) {
+    if ($found === $table && $wpdb->get_var("SHOW COLUMNS FROM `{$table}` LIKE 'checks'") === 'checks') {
         update_option('tk_login_log_schema_version', $schema_version, false);
     }
 }
@@ -73,7 +78,7 @@ function tk_login_log_insert($username, $user_id, $status, $reason = '') {
     $location = tk_login_log_location_for_ip($ip);
     $agent = tk_user_agent();
     $reason = sanitize_text_field((string) $reason);
-    $wpdb->insert(tk_login_log_table(), [
+    $row = [
         'time'     => current_time('mysql', 1),
         'username' => $username,
         'user_id'  => $user_id,
@@ -82,12 +87,19 @@ function tk_login_log_insert($username, $user_id, $status, $reason = '') {
         'agent'    => $agent,
         'reason'   => $reason,
         'status'   => $status,
-    ]);
+    ];
+    if (get_option('tk_login_log_schema_version') === '3') {
+        $row['checks'] = wp_json_encode($GLOBALS['tk_login_steps'] ?? array());
+    }
+    $inserted = $wpdb->insert(tk_login_log_table(), $row);
+    if ($status === 'success' && $inserted) {
+        $GLOBALS['tk_login_success_row'] = (int) ($wpdb->insert_id ?? 0);
+    }
 
     if (function_exists('tk_security_events_record')) {
         tk_security_events_record(array(
             'event_type' => $status === 'failed' ? 'blocked' : 'login',
-            'category' => $status === 'failed' ? 'brute_force' : 'login_success',
+            'category' => $status === 'failed' ? (tk_login_credential_error($reason) ? 'brute_force' : 'login_check') : 'login_success',
             'ip' => $ip,
             'location' => $location,
             'user_agent' => $agent,
@@ -95,11 +107,11 @@ function tk_login_log_insert($username, $user_id, $status, $reason = '') {
             'username' => (string) $username,
             'user_id' => (int) $user_id,
             'request_method' => 'post',
-            'request_uri' => isset($_SERVER['REQUEST_URI']) ? (string) $_SERVER['REQUEST_URI'] : '',
+            'request_uri' => '[login]',
         ));
     }
 
-    if ($status === 'failed') {
+    if ($status === 'failed' && tk_login_credential_error($reason)) {
         tk_login_log_auto_block_maybe($ip, $agent);
     }
 }
@@ -159,7 +171,7 @@ function tk_login_security_record_block(string $reason, string $username = ''): 
         'reason' => $reason,
         'username' => $username,
         'request_method' => isset($_SERVER['REQUEST_METHOD']) ? (string) $_SERVER['REQUEST_METHOD'] : '',
-        'request_uri' => isset($_SERVER['REQUEST_URI']) ? (string) $_SERVER['REQUEST_URI'] : '',
+        'request_uri' => '[login]',
     ));
 }
 
@@ -197,6 +209,34 @@ function tk_login_security_guard_authenticate($user, $username, $password) {
 
 function tk_login_security_is_login_post(): bool {
     return isset($_POST['log'], $_POST['pwd']);
+}
+
+// WordPress passes error codes here, but only rendered HTML to login_errors.
+// Use fixed messages so third-party text cannot reveal an account or password.
+function tk_login_security_form_notice($errors) {
+    if (!tk_login_security_is_login_post() || !is_wp_error($errors)
+        || (int) tk_get_option('security_login_error_obfuscation_enabled', 1) !== 1
+        || count($errors->get_error_codes()) !== 1) {
+        return $errors;
+    }
+
+    $code = $errors->get_error_code();
+    if ($code === 'captcha_missing' || $code === 'captcha_invalid') {
+        $message = __('Complete the CAPTCHA again and resubmit the login form.', 'tool-kits');
+    } elseif ($code === 'test_cookie') {
+        $message = __('WordPress could not verify cookies. Allow cookies for this site and reload the login page.', 'tool-kits');
+    } elseif ($code === 'tk_rate_limited' && function_exists('tk_login_retry_username')
+        && tk_login_username_first_enabled() && tk_login_retry_username() !== '') {
+        // Only a browser that already verified this identifier may see the account limit.
+        $message = __('Too many login attempts. Please try again later.', 'tool-kits');
+    } else {
+        return $errors;
+    }
+
+    add_filter('login_errors', static function () use ($message) {
+        return esc_html($message);
+    }, 1000);
+    return $errors;
 }
 
 function tk_login_security_is_non_auth_error($error): bool {
@@ -262,10 +302,14 @@ function tk_login_log_row_location($row): string {
 }
 
 function tk_login_log_failed($username, $error = null) {
-    tk_login_log_insert($username, 0, 'failed', tk_login_log_failed_reason($error));
+    $reason = tk_login_log_failed_reason($error);
+    if (tk_login_credential_error($reason)) tk_login_step('auth', 'failed');
+    if ($reason === 'tk_rate_limited' && empty($GLOBALS['tk_login_steps']['account'])) tk_login_step('ip', 'limited');
+    tk_login_log_insert($username, 0, 'failed', $reason);
 }
 
 function tk_login_log_success($username, $user) {
+    tk_login_step('auth', 'passed');
     tk_login_log_insert($username, $user->ID, 'success');
 }
 
@@ -345,11 +389,11 @@ function tk_login_log_auto_block_maybe(string $ip, string $agent): void {
     $window = max(1, (int) tk_get_option('security_auto_block_window_minutes', 10));
     $since = gmdate('Y-m-d H:i:s', time() - ($window * MINUTE_IN_SECONDS));
     $count = (int) $wpdb->get_var($wpdb->prepare(
-        'SELECT COUNT(*) FROM ' . tk_security_events_table() . ' WHERE event_type = %s AND category = %s AND ip = %s AND time >= %s',
+        'SELECT COUNT(*) FROM ' . tk_security_events_table() . ' WHERE event_type = %s AND category = %s AND ip = %s AND time >= %s AND reason IN (%s,%s,%s,%s,%s)',
         'blocked',
         'brute_force',
         $ip,
-        $since
+        $since, 'incorrect_password', 'invalid_username', 'invalid_email', 'authentication_failed', 'invalid_credentials'
     ));
     if ($count >= $threshold) {
         // A 24-hour lock, not a permanent block: shared office/NAT IPs and mistyping admins must recover on their own.
@@ -363,7 +407,7 @@ function tk_login_log_auto_block_maybe(string $ip, string $agent): void {
                 'user_agent' => $agent,
                 'reason' => 'Auto-locked for 24 hours after ' . $count . ' failed login attempts in ' . $window . ' minutes',
                 'request_method' => 'post',
-                'request_uri' => isset($_SERVER['REQUEST_URI']) ? (string) $_SERVER['REQUEST_URI'] : '',
+                'request_uri' => '[login]',
             ));
         }
     }

@@ -9,6 +9,7 @@ require_once __DIR__ . '/captcha-image.php';
 function tk_captcha_init() {
     add_action('login_form', 'tk_captcha_render_field');
     add_filter('login_form_middle', 'tk_captcha_login_form_middle');
+    add_action('woocommerce_login_form', 'tk_captcha_render_field');
     add_filter('authenticate', 'tk_captcha_validate', 40, 3);
     add_action('wp_login_failed', 'tk_captcha_login_failed', 10, 2);
     add_action('lostpassword_form', 'tk_captcha_render_field');
@@ -262,8 +263,10 @@ function tk_captcha_min_seconds(): int {
 
 function tk_captcha_rate_limited(string $bucket): bool {
     $max = max(5, min(100, (int) tk_get_option('captcha_max_attempts', 20)));
-    foreach (array(tk_captcha_client() => $bucket === 'refresh' ? $max * 3 : $max,
-        'peer:' . tk_get_ip() => 600) as $identity => $limit) {
+    $visitor_limit = $bucket === 'refresh' ? $max * 3 : $max;
+    // The visitor identity includes a client-chosen cookie and User-Agent, so rotating them opens a fresh
+    // visitor bucket. The IP bucket scales with the setting to cap that, while leaving room for a shared NAT.
+    foreach (array(tk_captcha_client() => $visitor_limit, 'peer:' . tk_get_ip() => $visitor_limit * 10) as $identity => $limit) {
         $key = 'tk_captcha_rate_' . md5($bucket . '|' . $identity);
         $record = get_transient($key);
         if (!is_array($record) || ($record['expires_at'] ?? 0) <= time()) { $record = array('count' => 0, 'expires_at' => time() + 300); }
@@ -929,10 +932,11 @@ function tk_captcha_validate($user) {
     if (!tk_get_option('captcha_enabled') || !tk_get_option('captcha_on_login')) {
         return $user;
     }
-    if (!isset($_POST['log'], $_POST['pwd'])) {
+    if (!tk_login_password_post()) {
         return $user;
     }
     $validation = tk_captcha_validate_request();
+    if (function_exists('tk_login_step')) tk_login_step('captcha', $validation['valid'] ? 'passed' : ($validation['present'] ? 'invalid' : 'missing'));
     if (!$validation['present']) {
         return new WP_Error('captcha_missing', tk_captcha_text('required'));
     }
@@ -1119,7 +1123,7 @@ function tk_render_captcha_panel() {
                         <p class="description">Enforced by the server, independently of browser timing.</p></div>
                     <div><label for="tk-captcha-max-attempts">Maximum Verification Attempts / 5 Minutes</label>
                         <input id="tk-captcha-max-attempts" class="widefat" type="number" min="5" max="100" name="max_attempts" value="<?php echo esc_attr($max_attempts); ?>">
-                        <p class="description">Limits repeated guesses and verification requests from one visitor.</p></div>
+                        <p class="description">Limits repeated guesses and verification requests from one visitor. One IP address gets 10x this limit.</p></div>
                     <div><label for="tk-captcha-pow-bits">"I'm not a robot" Proof-of-Work Difficulty</label>
                         <input id="tk-captcha-pow-bits" class="widefat" type="number" min="14" max="22" name="pow_bits" value="<?php echo esc_attr($pow_bits); ?>">
                         <p class="description">Leading zero bits (14-22). Each +1 doubles the browser work; 18 takes well under a second on a phone.</p></div>

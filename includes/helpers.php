@@ -811,7 +811,7 @@ function tk_option_init_defaults() {
         'login_form_text_color' => '#1f2937',
         // Captcha
         'captcha_enabled' => 1,
-        'captcha_on_login' => 0,
+        'captcha_on_login' => 1,
         'captcha_on_comments' => 0,
         'captcha_length' => 6,
         'captcha_strength' => 'medium',
@@ -847,7 +847,7 @@ function tk_option_init_defaults() {
         'antispam_log' => array(),
         'hardening_browser_cache_enabled' => 1,
         // Rate limit
-        'rate_limit_enabled' => 0,
+        'rate_limit_enabled' => 1,
         'rate_limit_window_minutes' => 10,
         'rate_limit_max_attempts' => 5,
         'rate_limit_lockout_minutes' => 30,
@@ -1223,6 +1223,9 @@ function tk_run_versioned_upgrades(): void {
     if ($stored_version !== '') {
         // Idempotent; runs on every version change so keys added to tk_report_option_keys() later move too.
         tk_upgrade_to_2767_split_reports();
+    }
+    if (preg_match('/^\d+\.\d+\.\d+$/D', $stored_version) && version_compare($stored_version, $current_version, '<')) {
+        update_option('tk_previous_version', $stored_version, false);
     }
     update_option('tk_version', $current_version, false);
 }
@@ -1653,6 +1656,12 @@ function tk_trusted_proxy_ranges(): array {
         $ranges = array_merge($ranges, preg_split('/[\s,]+/', (string) TK_TRUSTED_PROXIES));
     }
     return (array) apply_filters('tk_trusted_proxies', array_filter($ranges));
+}
+
+/** A password login POST: wp-login.php (log/pwd) or WooCommerce's My Account and checkout form (username/password). */
+function tk_login_password_post(): bool {
+    return isset($_POST['log'], $_POST['pwd'])
+        || isset($_POST['woocommerce-login-nonce'], $_POST['username'], $_POST['password']);
 }
 
 /**
@@ -2645,7 +2654,7 @@ function tk_toolkits_nested_admin_menu_script(): void {
 
         var groups = {
             'tool-kits-settings': ['tool-kits-general', 'tool-kits-access'],
-            'tool-kits-security': ['tool-kits-guard', 'tool-kits-firewall', 'tool-kits-security-hide-login', 'tool-kits-security-spam', 'tool-kits-security-rate-limit', 'tool-kits-security-otp', 'tool-kits-brute-force', 'tool-kits-security-login-log', 'tool-kits-malware-scanner', 'tool-kits-html-scanner', 'tool-kits-vulnerability-scanner', 'tool-kits-incident-response'],
+            'tool-kits-security': ['tool-kits-guard', 'tool-kits-firewall', 'tool-kits-security-hide-login', 'tool-kits-security-spam', 'tool-kits-security-rate-limit', 'tool-kits-security-otp', 'tool-kits-brute-force', 'tool-kits-security-login-diagnostics', 'tool-kits-security-login-log', 'tool-kits-malware-scanner', 'tool-kits-html-scanner', 'tool-kits-vulnerability-scanner', 'tool-kits-incident-response'],
             'tool-kits-performance': ['tool-kits-cache', 'tool-kits-optimization', 'tool-kits-minify', 'tool-kits-webp', 'tool-kits-image-opt', 'tool-kits-lazy-load', 'tool-kits-assets'],
             'tool-kits-seo': [],
             'tool-kits-system': ['tool-kits-health-center', 'tool-kits-db', 'tool-kits-cf7-database', 'tool-kits-role-management', 'tool-kits-user-id', 'tool-kits-smtp', 'tool-kits-theme-checker', 'tool-kits-diagnostics']
