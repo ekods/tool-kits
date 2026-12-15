@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.9.4
+Stable tag: 2.9.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -84,6 +84,11 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.5 =
+- Database Tools previews SQL and gzip backups and maps single-site tables and role keys to the active WordPress prefix. Back up the destination and use Check SQL File before importing.
+- Includes WooCommerce login protection, login diagnostics, authenticator app enrollment and verified plugin updates from versions 2.8.5 through 2.9.4. Reload any open login tabs after updating.
+- Release checks now run browser tests with the system Chrome installation on GitHub Actions.
 
 = 2.9.4 =
 - WooCommerce My Account and checkout login now use the login CAPTCHA, the optional IP rate limiter and the mandatory limit of 8 password submissions per IP and 5 per account per 5 minutes. The IP limit is shared with wp-login.php. When detailed login errors are hidden, WooCommerce shows the same generic message for an unknown account and a wrong password.

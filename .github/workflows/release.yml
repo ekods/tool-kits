@@ -32,9 +32,15 @@ jobs:
         with:
           node-version: '22'
       - name: Install browser test dependency
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
         run: npm install --no-save --no-package-lock puppeteer@24.38.0
       - name: Run required plugin regressions
-        run: node scripts/regression-tests.cjs
+        run: |
+          # Use the runner's system Chrome with its Ubuntu sandbox profile.
+          export PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)"
+          "$PUPPETEER_EXECUTABLE_PATH" --version
+          node scripts/regression-tests.cjs
 
   release:
     needs: regression
@@ -53,7 +59,7 @@ jobs:
         run: bash scripts/check-release-metadata.sh "$RELEASE_TAG"
       - name: Lint plugin PHP on PHP 7.4
         run: |
-          find tool-kits.php uninstall.php includes templates drop-ins -name '*.php' -print0 2>/dev/null \
+          find tool-kits.php includes templates drop-ins -name '*.php' -print0 \
             | xargs -0 -n1 php -l > /dev/null
       - name: Build and validate ZIP
         env:
