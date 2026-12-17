@@ -58,6 +58,7 @@ const cases = [
   { "name": "html-injection-context", "runtime": "php", "source": ["<?php", "require __DIR__ . '/html-injection-context-regression.php';"] },
   { "name": "html-injection-scanner", "runtime": "php", "source": ["<?php", "require __DIR__ . '/html-injection-scanner-regression.php';"] },
   { "name": "html-injection-ui", "runtime": "node", "source": ["require(__dirname + '/html-injection-ui-regression.cjs');"] },
+  { "name": "content-spam-guard", "runtime": "php", "source": ["<?php", "require __DIR__ . '/content-spam-guard-regression.php';"] },
   { "name": "health-center", "runtime": "php", "source": ["<?php", "require __DIR__ . '/health-center-regression.php';"] },
   { "name": "health-center-history", "runtime": "php", "source": ["<?php", "require __DIR__ . '/health-center-history-regression.php';"] },
   { "name": "health-center-ui", "runtime": "node", "source": ["require(__dirname + '/health-center-ui-regression.cjs');"] },

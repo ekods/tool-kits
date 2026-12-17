@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Tool Kits
  * Description: Admin toolkit: DB migrate/export, DB cleanup, and security modules (hide login, captcha, antispam contact, rate limit, login log, hardening).
- * Version: 2.9.5
+ * Version: 2.9.6
  * Requires at least: 5.8
  * Requires PHP: 7.4
  * GitHub Plugin URI: https://github.com/ekods/tool-kits
@@ -32,7 +32,7 @@ if (version_compare(PHP_VERSION, TK_MINIMUM_PHP, '<')) {
     return;
 }
 
-define('TK_VERSION', '2.9.5');
+define('TK_VERSION', '2.9.6');
 define('TK_PATH', plugin_dir_path(__FILE__));
 define('TK_URL', plugin_dir_url(__FILE__));
 define('TK_SLUG', 'tool-kits');
@@ -94,6 +94,8 @@ $tk_modules = array(
     'security-firewall.php'     => 'tk_firewall_init',
     'malware-scanner.php'       => 'tk_malware_scanner_init',
     'html-injection-scanner.php' => 'tk_html_scan_init',
+    'content-spam-guard.php'    => 'tk_content_spam_guard_init',
+    'content-spam-scanner.php'  => 'tk_content_spam_scanner_init',
     'vulnerability-scanner.php' => 'tk_vulnerability_scanner_init',
     'incident-response.php'     => 'tk_incident_response_init',
     'smtp.php'                  => 'tk_smtp_init',
@@ -136,7 +138,7 @@ $tk_modules = array(
  * nothing outside these files calls into them (scripts/runtime-load-regression.php guards that).
  */
 $tk_admin_only_modules = array(
-    'health-center.php', 'db-migrate.php', 'malware-scanner.php', 'html-injection-scanner.php',
+    'health-center.php', 'db-migrate.php', 'malware-scanner.php', 'html-injection-scanner.php', 'content-spam-scanner.php',
     'vulnerability-scanner.php', 'incident-response.php', 'theme-checker.php', 'security-fim.php',
     'dashboard-widget.php', 'role-management.php', 'user-id-change.php', 'optimization.php',
 );
@@ -198,7 +200,7 @@ function tk_runtime_suspend(): void {
     tk_security_events_clear_maintenance();
     wp_clear_scheduled_hook('tk_monitoring_deferred_checks');
     wp_clear_scheduled_hook('tk_security_events_cleanup_batch');
-    foreach (array('tk_page_cache_gc', 'tk_heartbeat_cron', 'tk_heartbeat_retry', 'tk_security_alert_dispatch', 'tk_security_alert_sweep', 'tk_monitoring_cron', 'tk_hardening_waf_cleanup', 'tk_malware_scheduled_scan', 'tk_image_opt_queue_process', 'tk_indexnow_process_queue') as $hook) {
+    foreach (array('tk_page_cache_gc', 'tk_heartbeat_cron', 'tk_heartbeat_retry', 'tk_security_alert_dispatch', 'tk_security_alert_sweep', 'tk_monitoring_cron', 'tk_hardening_waf_cleanup', 'tk_malware_scheduled_scan', 'tk_content_spam_cron', 'tk_image_opt_queue_process', 'tk_indexnow_process_queue') as $hook) {
         wp_clear_scheduled_hook($hook);
     }
     update_option('tk_runtime_suspended', 1, true);

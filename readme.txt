@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.9.5
+Stable tag: 2.9.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -84,6 +84,12 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.6 =
+- Content Spam Guard holds posts that look like gambling or pharma spam as Pending instead of publishing them. It checks every publish, including REST API, XML-RPC and plugins, and checks recent posts hourly to catch posts written directly to the database. Each held post sends a security alert, at most five per 10 minutes.
+- Posts by an author account that does not exist go to Draft. Scripts, iframes, event handlers, PHP tags and javascript: links are removed from them. The original content is saved on the post.
+- Security → Content Spam Scanner lists spam posts with their signals, author and how each was created. It also lists accounts that can publish, with application passwords and last login, and hours with 20 or more posts by one author. Move selected posts to Trash, hold them, or mark them as not spam.
+- The default keywords are promotional phrases, so news about gambling arrests is not held. Edit the keyword list on the scanner page.
 
 = 2.9.5 =
 - Database Tools previews SQL and gzip backups and maps single-site tables and role keys to the active WordPress prefix. Back up the destination and use Check SQL File before importing.
