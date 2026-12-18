@@ -95,7 +95,7 @@ Filters to adjust CORS by environment (optional example):
 = 2.9.6 =
 - Content Spam Guard holds posts that look like gambling or pharma spam as Pending instead of publishing them. It checks every publish, including REST API, XML-RPC and plugins, and checks recent posts hourly to catch posts written directly to the database. Each held post sends a security alert, at most five per 10 minutes.
 - Posts by an author account that does not exist go to Draft. Scripts, iframes, event handlers, PHP tags and javascript: links are removed from them. The original content is saved on the post.
-- Security â Content Spam Scanner lists spam posts with their signals, author and how each was created. It also lists accounts that can publish, with application passwords and last login, and hours with 20 or more posts by one author. Move selected posts to Trash, hold them, or mark them as not spam.
+- Security → Content Spam Scanner lists spam posts with their signals, author and how each was created. It also lists accounts that can publish, with application passwords and last login, and hours with 20 or more posts by one author. Move selected posts to Trash, hold them, or mark them as not spam.
 - The default keywords are promotional phrases, so news about gambling arrests is not held. Edit the keyword list on the scanner page.
 
 = 2.9.5 =
@@ -119,7 +119,7 @@ Filters to adjust CORS by environment (optional example):
 - Check the dump before applying changes. Stop on unexpected table prefixes, unsupported statements or a database error. Show affected row counts and refresh content caches after an import.
 
 = 2.9.1 =
-- Select Users or Profile â Authenticator app to enroll with a manual setup key and save eight single-use recovery codes. Enrollment requires HTTPS, Sodium and a role protected by OTP. Email remains available until enrollment.
+- Select Users or Profile → Authenticator app to enroll with a manual setup key and save eight single-use recovery codes. Enrollment requires HTTPS, Sodium and a role protected by OTP. Email remains available until enrollment.
 - Login Diagnostics shows recent stages to administrators. Successful password checks release their account and IP reservations. Credential failures drive progressive and automatic locks. Username checks and public form volume retain separate limits.
 - Refresh expired login CAPTCHAs on active forms. Preserve password manager input for an unchanged username. Enter confirms the username before the password row is attached.
 - Health Center checks login conflicts and measures memory and output buffers. NexaMonitor receives aggregate login counts and the number of blocked IPs.
@@ -270,9 +270,9 @@ Changes
 
 = 2.7.82 =
 New
-- Redis object cache (Cache â Object Cache): keeps WordPress query and option caches in Redis between requests, which speeds up logged-in users, WooCommerce cart and checkout, and admin pages that the page cache cannot serve. Off by default; you can enable it only after a successful connection test. Needs the PHP Redis extension and a Redis server. Each site has its own key prefix, flushing only removes that site's keys, and if Redis becomes unreachable the site falls back to WordPress's normal cache and pauses Redis for 30 seconds instead of slowing every request. Another plugin's object-cache.php is never overwritten.
-- Assets â Server load: slow the WordPress Heartbeat in wp-admin (60 or 120 seconds), switch it off on the front end, and stop WooCommerce cart fragments outside shop, cart, checkout and account pages.
-- Database Tools â Cleanup: an Autoloaded Options audit lists the largest options WordPress loads on every request, compares the total with Site Health's limit, and lets you stop autoloading plugin options (core options are protected).
+- Redis object cache (Cache → Object Cache): keeps WordPress query and option caches in Redis between requests, which speeds up logged-in users, WooCommerce cart and checkout, and admin pages that the page cache cannot serve. Off by default; you can enable it only after a successful connection test. Needs the PHP Redis extension and a Redis server. Each site has its own key prefix, flushing only removes that site's keys, and if Redis becomes unreachable the site falls back to WordPress's normal cache and pauses Redis for 30 seconds instead of slowing every request. Another plugin's object-cache.php is never overwritten.
+- Assets → Server load: slow the WordPress Heartbeat in wp-admin (60 or 120 seconds), switch it off on the front end, and stop WooCommerce cart fragments outside shop, cart, checkout and account pages.
+- Database Tools → Cleanup: an Autoloaded Options audit lists the largest options WordPress loads on every request, compares the total with Site Health's limit, and lets you stop autoloading plugin options (core options are protected).
 
 Changes
 - CF7 Database Collection has its own CF7 Database menu next to Contact Form 7 while it is enabled. The Tool Kits page keeps only the on/off switch. Stored messages are kept when it is disabled. Bookmarks to old message pages open the switch page.
@@ -379,7 +379,7 @@ Admin UI
 - Deactivation/uninstall clean up the new delivery schedules and internal job state; job progress does not purge page cache.
 
 = 2.7.70 =
-- GEO, theme-managed SEO: new GEO â Schema switch "Replace Theme JSON-LD" (off by default, shown only when the active theme prints its own SEO, such as egghead). When on, Tool Kits prints its SEO JSON-LD graph with Custom JSON-LD merged into it, and the theme's JSON-LD blocks are removed while the theme's title, meta, Open Graph and Twitter tags stay. This removes repeated @id definitions (for example two #service nodes) and the theme's invalid thumbnailUrl on Service. The theme JSON-LD is only removed on requests where the Tool Kits graph is printed.
+- GEO, theme-managed SEO: new GEO → Schema switch "Replace Theme JSON-LD" (off by default, shown only when the active theme prints its own SEO, such as egghead). When on, Tool Kits prints its SEO JSON-LD graph with Custom JSON-LD merged into it, and the theme's JSON-LD blocks are removed while the theme's title, meta, Open Graph and Twitter tags stay. This removes repeated @id definitions (for example two #service nodes) and the theme's invalid thumbnailUrl on Service. The theme JSON-LD is only removed on requests where the Tool Kits graph is printed.
 
 = 2.7.69 =
 - Move Copy to locale below all SEO Content tabs.
@@ -398,7 +398,7 @@ Admin UI
 - Performance, page cache: option changes purge the page cache only when made by someone who can edit the site (wp-admin, Customizer, REST, WP-CLI). Option writes during visitor requests and cron (other plugins' stats, sessions, queues, remote-data caches) no longer empty the whole cache; the tk_page_cache_option_change_can_purge filter can override this.
 - Performance, wp-admin: the 45 KB admin stylesheet loads only on Tool Kits pages, the Dashboard and the post editor; other screens get a 3 KB stylesheet for the Tool Kits menu.
 - CAPTCHA: expired challenge records are removed every 5 minutes instead of waiting for the daily WordPress cleanup, so bots reloading the login page cannot pile up rows in wp_options.
-- Uninstall: new General â Maintenance â "Uninstall Data" option (off by default). When on, deleting Tool Kits removes its settings, reports, logs, transients, login/security event tables, page cache files and per-post SEO/GEO fields. .htaccess hardening rules and optimized image copies are kept. The choice is stored outside tk_options, so imports and presets cannot turn it on.
+- Uninstall: new General → Maintenance → "Uninstall Data" option (off by default). When on, deleting Tool Kits removes its settings, reports, logs, transients, login/security event tables, page cache files and per-post SEO/GEO fields. .htaccess hardening rules and optimized image copies are kept. The choice is stored outside tk_options, so imports and presets cannot turn it on.
 - GEO/SEO, page over global: a page's Tool Kits SEO Content title and description now also win over the site-wide Custom JSON-LD on that page's WebPage node (meta tags already did). A page's Tool Kits FAQ GEO replaces the global FAQ, and an emptied page FAQ falls back to the global FAQ instead of hiding it. When Tool Kits prints a FAQPage, FAQPage nodes from Custom JSON-LD are dropped, and the [tool_kits_geo_faq] shortcode no longer repeats it as microdata, so each page has one FAQPage.
 - FAQ editors: in the page FAQ GEO popup and the GEO Setup FAQPage panel, languages are chips that switch the visible FAQs, with a remove button on every non-default language. "Add language" is a searchable tag field (search by name or code, arrow keys and Enter, any valid code accepted). Both editors share one language picker. In the popup, FAQ cards are numbered, errors show at the top, and the layout fits small screens.
 = 2.7.66 =
@@ -1457,25 +1457,25 @@ After updating, open Tool Kits > Assets and start CF7 loading changes in Preview
 - Prevent empty license notes from being sent as `null` to NexaMonitor.
 
 = 2.3.0 =
-**System Monitoring â Real-Time Health Monitor Enhancements**
+**System Monitoring — Real-Time Health Monitor Enhancements**
 - Add CPU Load (1m) metric card with live progress bar and color-coded indicator (green / yellow / red).
-- Add CPU Load History line chart with animated SVG â zone bands, gradient area fill, moving dot, and dynamic Y-axis labels that auto-scale.
-- Add chart legend showing Normal (< 2.0), Moderate (2â4), and High (> 4.0) zones.
+- Add CPU Load History line chart with animated SVG — zone bands, gradient area fill, moving dot, and dynamic Y-axis labels that auto-scale.
+- Add chart legend showing Normal (< 2.0), Moderate (2–4), and High (> 4.0) zones.
 - Refactor `monitoring-tabs.js` into a dedicated `drawCpuChart()` helper for clean separation of chart rendering logic.
 - Memory progress bar now animates smoothly with CSS transition on value change.
 - Add Page Load Time metric populated via browser Performance API (client-side).
 - Add analysis layer to identify whether slowness originates from the server (high CPU/memory) or website code (slow AJAX RTT).
 
-**Monitoring Page â UI / UX Improvements**
+**Monitoring Page — UI / UX Improvements**
 - Move "Send Heartbeat Now" button into the hero section (`tk-hero-content`) for better visibility as a primary action.
 - Refactor `tk_render_page_hero()` to accept a 4th `$action_html` parameter for hero-level call-to-action injection.
 - Add Heartbeat/Collector status indicator (Online / Offline / Not Connected) to the global `tk-header-branding` bar.
 
-**Heartbeat â Configuration Simplification**
+**Heartbeat — Configuration Simplification**
 - Simplify `tk_heartbeat_collector_url()`: now returns `TK_HEARTBEAT_URL` constant directly if defined, with a hardcoded fallback to `https://nexamonitor.theteamtheteam.com/api/toolkits/heartbeat`.
 - Remove legacy multi-step URL derivation from license server URL, reducing potential points of failure.
 
-**Asset Optimization â Critical CSS Generator**
+**Asset Optimization — Critical CSS Generator**
 - Change Critical CSS generation strategy to only read the **newest modified** stylesheet (by `filemtime`) from the homepage `<head>`, instead of concatenating all stylesheets.
 - Ensures generated Critical CSS always reflects the most recent compiled theme file.
 - Update UI description to accurately reflect the new behavior.
