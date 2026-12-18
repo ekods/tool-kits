@@ -56,6 +56,28 @@ function tk_render_header_branding() {
             <?php endif; ?>
 
             <?php
+            $lock_paths = array(
+                'wp-content/plugins' => WP_PLUGIN_DIR,
+                'wp-content/themes' => get_theme_root(),
+                'wp-config.php' => function_exists('tk_hardening_wp_config_path') ? tk_hardening_wp_config_path() : ABSPATH . 'wp-config.php',
+            );
+            $lock_writable = array();
+            foreach ($lock_paths as $lock_label => $lock_path) {
+                if ($lock_path !== '' && file_exists($lock_path) && is_writable($lock_path)) {
+                    $lock_writable[] = $lock_label;
+                }
+            }
+            $lock_ok = empty($lock_writable);
+            $lock_text = $lock_ok ? 'Dirs Locked' : 'Dirs Writable (' . count($lock_writable) . '/' . count($lock_paths) . ')';
+            $lock_title = $lock_ok ? 'Plugins, themes and wp-config.php are read-only for PHP.' : 'Writable by PHP: ' . implode(', ', $lock_writable) . '. Open monitoring actions.';
+            ?>
+            <a class="tk-header-status" href="<?php echo esc_url(tk_admin_url('tool-kits-monitoring') . '#actions'); ?>" title="<?php echo esc_attr($lock_title); ?>" data-tk-dir-lock="<?php echo $lock_ok ? 'locked' : 'writable'; ?>">
+                <span class="tk-status-dot" style="background:<?php echo $lock_ok ? '#22c55e' : '#f59e0b'; ?>;" aria-hidden="true"></span>
+                <span class="tk-header-status-text"><?php echo esc_html($lock_text); ?></span>
+                <span class="tk-header-status-arrow dashicons dashicons-arrow-right-alt2" aria-hidden="true"></span>
+            </a>
+
+            <?php
             $heartbeat_success = (int) tk_get_option('heartbeat_last_success', 0);
             $heartbeat_fail = (int) tk_get_option('heartbeat_last_failure', 0);
             $is_online = $heartbeat_success > $heartbeat_fail;

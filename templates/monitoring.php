@@ -306,6 +306,41 @@ if (!defined('ABSPATH')) { exit; }
                         </div>
                     <?php endif; ?>
                 </div>
+
+                <?php if (function_exists('tk_hardening_wpconfig_recommendations')) : ?>
+                    <h3 style="margin-top:32px;"><?php _e('wp-config Recommendations', 'tool-kits'); ?></h3>
+                    <p class="description"><?php _e('Status of the wp-config.php constants that control file edits and updates. Tool Kits does not change wp-config.php; copy the lines you need.', 'tool-kits'); ?></p>
+                    <table class="widefat striped" style="margin-top:12px;">
+                        <thead>
+                            <tr>
+                                <th><?php _e('Constant', 'tool-kits'); ?></th>
+                                <th><?php _e('Current', 'tool-kits'); ?></th>
+                                <th><?php _e('Recommended', 'tool-kits'); ?></th>
+                                <th><?php _e('Status', 'tool-kits'); ?></th>
+                                <th><?php _e('Details', 'tool-kits'); ?></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                        <?php foreach (tk_hardening_wpconfig_recommendations() as $rec) :
+                            $rec_class = $rec['status'] === 'ok' ? 'tk-on' : ($rec['status'] === 'review' ? 'tk-warn' : '');
+                            $rec_label = $rec['status'] === 'ok' ? __('OK', 'tool-kits') : ($rec['status'] === 'review' ? __('Review', 'tool-kits') : __('Optional', 'tool-kits'));
+                        ?>
+                            <tr>
+                                <th><code><?php echo esc_html($rec['constant']); ?></code></th>
+                                <td><code><?php echo esc_html($rec['current']); ?></code></td>
+                                <td><?php echo esc_html($rec['recommended']); ?></td>
+                                <td><span class="tk-badge <?php echo esc_attr($rec_class); ?>"><?php echo esc_html($rec_label); ?></span></td>
+                                <td><?php echo esc_html($rec['detail']); ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                    <p style="margin-top:12px;"><?php _e('Recommended lines for wp-config.php, above "That\'s all, stop editing!":', 'tool-kits'); ?></p>
+                    <pre style="background:var(--tk-bg-soft); padding:12px; border-radius:8px; overflow:auto;">define('DISALLOW_FILE_EDIT', true);
+define('WP_AUTO_UPDATE_CORE', 'minor');
+// Only if plugins and themes are updated over SSH or a deploy:
+// define('DISALLOW_FILE_MODS', true);</pre>
+                <?php endif; ?>
             </div>
 
             <!-- Panel: Server -->

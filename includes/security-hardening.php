@@ -951,6 +951,53 @@ function tk_hardening_core_auto_updates($value) {
     return $enabled;
 }
 
+// Read-only status of the wp-config.php constants that control file edits and updates.
+function tk_hardening_wpconfig_recommendations(): array {
+    $value = function (string $name): string {
+        return defined($name) ? var_export(constant($name), true) : 'Not set';
+    };
+    $file_edit = defined('DISALLOW_FILE_EDIT') && DISALLOW_FILE_EDIT;
+    $file_mods = defined('DISALLOW_FILE_MODS') && DISALLOW_FILE_MODS;
+    $updater_off = defined('AUTOMATIC_UPDATER_DISABLED') && AUTOMATIC_UPDATER_DISABLED;
+    $core = defined('WP_AUTO_UPDATE_CORE') ? WP_AUTO_UPDATE_CORE : null;
+    $core_off = $core === false;
+    $core_detail = $core_off ? 'Core security releases are not installed automatically.' : 'Core security releases install automatically.';
+    if ($core_off && tk_get_option('hardening_core_auto_updates', 1)) {
+        $core_detail = 'Set to false, but the Tool Kits Core Updates toggle is on and overrides it. Turn the toggle off or change the constant so both agree.';
+    }
+
+    return array(
+        array(
+            'constant' => 'DISALLOW_FILE_EDIT',
+            'current' => $value('DISALLOW_FILE_EDIT'),
+            'recommended' => 'true',
+            'status' => $file_edit ? 'ok' : 'review',
+            'detail' => $file_edit ? 'The dashboard theme and plugin editor is off.' : 'Anyone with an admin account can edit PHP files from the dashboard.',
+        ),
+        array(
+            'constant' => 'DISALLOW_FILE_MODS',
+            'current' => $value('DISALLOW_FILE_MODS'),
+            'recommended' => 'true if you update over SSH',
+            'status' => $file_mods ? 'ok' : 'optional',
+            'detail' => $file_mods ? 'Plugins and themes cannot be installed or updated from the dashboard, even by admins.' : 'Admins can install and update plugins and themes from the dashboard. Set to true to keep plugin and theme folders read-only.',
+        ),
+        array(
+            'constant' => 'AUTOMATIC_UPDATER_DISABLED',
+            'current' => $value('AUTOMATIC_UPDATER_DISABLED'),
+            'recommended' => 'Not set',
+            'status' => $updater_off ? 'review' : 'ok',
+            'detail' => $updater_off ? 'All automatic updates are off, including core, plugin and translation security releases.' : 'Automatic updates can run.',
+        ),
+        array(
+            'constant' => 'WP_AUTO_UPDATE_CORE',
+            'current' => $value('WP_AUTO_UPDATE_CORE'),
+            'recommended' => "'minor' or true",
+            'status' => $core_off ? 'review' : 'ok',
+            'detail' => $core_detail,
+        ),
+    );
+}
+
 function tk_hardening_wp_config_path(): string {
     $path = ABSPATH . 'wp-config.php';
     if (file_exists($path)) {
