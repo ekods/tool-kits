@@ -118,7 +118,7 @@ function tk_github_plugin_update_check($transient) {
     }
 
     $package = tk_github_resolve_package_url($release);
-    tk_github_log('Resolved package URL: ' . $package);
+    tk_log('[GitHub Updater] Resolved package URL: ' . $package);
 
     if ($package === '') {
         tk_github_log('Package URL could not be resolved.');
@@ -312,7 +312,7 @@ function tk_github_resolve_package_url(array $release) {
         $download_url = (string) ($asset['browser_download_url'] ?? '');
 
         if ($download_url !== '' && $asset_name === 'tool-kits.zip') {
-            tk_github_log('Using exact release asset: ' . $asset_name);
+            tk_log('[GitHub Updater] Using exact release asset: ' . $asset_name);
             return $download_url;
         }
     }

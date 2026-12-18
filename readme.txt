@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.9.6
+Stable tag: 2.9.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -84,6 +84,9 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.7 =
+- The GitHub updater no longer writes "Using exact release asset" and "Resolved package URL" to the PHP error log on every update check. These lines now appear only when WP_DEBUG is on. Updater errors are still logged.
 
 = 2.9.6 =
 - Content Spam Guard holds posts that look like gambling or pharma spam as Pending instead of publishing them. It checks every publish, including REST API, XML-RPC and plugins, and checks recent posts hourly to catch posts written directly to the database. Each held post sends a security alert, at most five per 10 minutes.
