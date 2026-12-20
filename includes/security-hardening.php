@@ -72,6 +72,9 @@ function tk_hardening_init() {
     if (tk_get_option('hardening_block_author_enumeration', 1)) {
         add_action('init', 'tk_hardening_block_author_enumeration');
     }
+    if (tk_get_option('hardening_hide_users_sitemap', 1)) {
+        add_filter('wp_sitemaps_add_provider', 'tk_hardening_hide_users_sitemap', 10, 2);
+    }
     if (tk_get_option('hardening_remove_query_ver', 0)) {
         add_filter('style_loader_src', 'tk_remove_wp_version_strings', 9999, 2);
         add_filter('script_loader_src', 'tk_remove_wp_version_strings', 9999, 2);
@@ -222,6 +225,11 @@ function tk_hardening_block_author_enumeration() {
     if (isset($_GET['author']) && !empty($_GET['author'])) {
         wp_die(__('Author scanning is disabled for security reasons.', 'tool-kits'), __('Forbidden', 'tool-kits'), array('response' => 403));
     }
+}
+
+// The core users sitemap (wp-sitemap-users-1.xml) lists every author slug, which is usually the login name.
+function tk_hardening_hide_users_sitemap($provider, $name) {
+    return $name === 'users' ? false : $provider;
 }
 
 function tk_hardening_block_author_canonical_redirect($redirect_url, $requested_url) {
@@ -2497,6 +2505,7 @@ function tk_render_hardening_page() {
         'hardening_disable_xmlrpc' => tk_get_option('hardening_disable_xmlrpc', 1),
         'hardening_disable_rest_user_enum' => tk_get_option('hardening_disable_rest_user_enum', 1),
         'hardening_block_author_enumeration' => tk_get_option('hardening_block_author_enumeration', 1),
+        'hardening_hide_users_sitemap' => tk_get_option('hardening_hide_users_sitemap', 1),
         'hardening_reduce_wp_fingerprint' => tk_get_option('hardening_reduce_wp_fingerprint', 1),
         'hardening_remove_query_ver' => tk_get_option('hardening_remove_query_ver', 1),
         'hardening_disable_emojis' => tk_get_option('hardening_disable_emojis', 1),
@@ -2699,6 +2708,8 @@ function tk_render_hardening_page() {
                         tk_render_switch('rest_user_enum', 'Block REST API user enumeration', 'Prevents bots from scanning your site to find valid usernames via REST.', $opts['hardening_disable_rest_user_enum']);
                         
                         tk_render_switch('author_enum', 'Block URL author enumeration', 'Prevents scanning for usernames via URL parameters like /?author=1.', $opts['hardening_block_author_enumeration']);
+
+                        tk_render_switch('hide_users_sitemap', 'Hide users sitemap', 'Removes wp-sitemap-users-1.xml, which lists author slugs that are usually login names. Post and page sitemaps are kept.', $opts['hardening_hide_users_sitemap']);
 
                         tk_render_switch('reduce_wp_fingerprint', 'Ghost Mode: Reduce WordPress fingerprint', 'Removes common public WordPress discovery links, headers, feed links, and author redirect signals without disabling the REST API.', $opts['hardening_reduce_wp_fingerprint']);
                         
@@ -3051,6 +3062,7 @@ function tk_hardening_save() {
         }
         tk_update_option('hardening_disable_rest_user_enum', !empty($_POST['rest_user_enum']) ? 1 : 0);
         tk_update_option('hardening_block_author_enumeration', !empty($_POST['author_enum']) ? 1 : 0);
+        tk_update_option('hardening_hide_users_sitemap', !empty($_POST['hide_users_sitemap']) ? 1 : 0);
         tk_update_option('hardening_reduce_wp_fingerprint', !empty($_POST['reduce_wp_fingerprint']) ? 1 : 0);
         tk_update_option('hardening_remove_query_ver', !empty($_POST['remove_ver']) ? 1 : 0);
         tk_update_option('hardening_disable_emojis', !empty($_POST['disable_emojis']) ? 1 : 0);

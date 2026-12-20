@@ -893,6 +893,7 @@ function tk_option_init_defaults() {
         'hardening_disable_rest_user_enum' => 1,
         'hardening_reduce_wp_fingerprint' => 1,
         'hardening_block_author_enumeration' => 1,
+        'hardening_hide_users_sitemap' => 1,
         'hardening_remove_query_ver' => 1,
         'hardening_disable_emojis' => 1,
         'hardening_clean_wp_head' => 1,

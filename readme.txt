@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.9.8
+Stable tag: 2.9.9
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -84,6 +84,10 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.9 =
+- New Hardening switch "Hide users sitemap", on by default: WordPress no longer serves wp-sitemap-users-1.xml, which lists author slugs that are usually login names. Post, page and taxonomy sitemaps are kept. Turn it off under Hardening if you need the author sitemap.
+- Restore the arrows and dashes in the readme changelog that the 2.9.8 package showed as garbled characters.
 
 = 2.9.8 =
 - The Tool Kits header shows whether PHP can write to wp-content/plugins, wp-content/themes and wp-config.php: "Dirs Locked" when all three are read-only, or "Dirs Writable (n/3)" with the writable paths in the tooltip.

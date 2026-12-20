@@ -49,6 +49,9 @@ check(wp_stub_has_hook('xmlrpc_enabled', '__return_false') && wp_stub_has_hook('
 wp_stub_request(TK_SERVER);
 tk_hardening_init();
 check($GLOBALS['wp_stub']['writes'] === array(), 'Later requests must not rewrite the defaults');
+check(wp_stub_has_hook('wp_sitemaps_add_provider', 'tk_hardening_hide_users_sitemap'), 'The users sitemap must be hidden by default');
+check(tk_hardening_hide_users_sitemap('users-provider', 'users') === false, 'The users sitemap provider must be removed');
+check(tk_hardening_hide_users_sitemap('posts-provider', 'posts') === 'posts-provider' && tk_hardening_hide_users_sitemap('tax-provider', 'taxonomies') === 'tax-provider', 'Post and taxonomy sitemaps must be kept');
 
 // 2. XML-RPC requests are rejected only on the xmlrpc.php endpoint.
 check(xmlrpc_blocked('/xmlrpc.php'), '/xmlrpc.php must be blocked');
@@ -73,6 +76,7 @@ for ($request = 0; $request < 2; $request++) {
         check((int) (opts()[$key] ?? 1) === 0, "$key must stay off after a later request (recommended defaults re-applied)");
     }
     check(!wp_stub_has_hook('xmlrpc_enabled') && !wp_stub_has_hook('init', 'tk_hardening_block_xmlrpc_request'), 'XML-RPC must not be blocked once turned off');
+    check((int) (opts()['hardening_hide_users_sitemap'] ?? 1) === 0 && !wp_stub_has_hook('wp_sitemaps_add_provider'), 'The users sitemap must stay visible once turned off');
     check(!wp_stub_has_hook('send_headers', 'tk_security_headers') && !wp_stub_has_hook('init', 'tk_hardening_block_public_wp_cron_request'), 'Disabled modules must not register hooks');
 }
 
