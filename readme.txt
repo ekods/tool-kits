@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.9.9
+Stable tag: 2.9.10
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -84,6 +84,10 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.10 =
+- Firewall Summary widget: the Blocklist column no longer adds the number of active blocklist entries (blocked IPs, CIDR rules and rate-limited IPs) to every row. That size was counted as attacks in Today, Week and Month alike, which inflated the totals. The columns now count only blocked requests, and the number of active blocklist entries is shown separately under the title.
+- "Last Updated" in the same widget reads the latest blocked event from the same table the summary counts, so it no longer says "4 days ago" while today's row shows blocked attacks.
 
 = 2.9.9 =
 - New Hardening switch "Hide users sitemap", on by default: WordPress no longer serves wp-sitemap-users-1.xml, which lists author slugs that are usually login names. Post, page and taxonomy sitemaps are kept. Turn it off under Hardening if you need the author sitemap.

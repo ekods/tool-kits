@@ -199,22 +199,18 @@ function tk_dashboard_widget_current_blocklist_count(): int {
 
 function tk_dashboard_widget_attacks_count(int $since, string $kind = 'total'): int {
     if (tk_dashboard_widget_use_security_events()) {
-        $count = tk_dashboard_widget_security_events_count($since, $kind);
-        if ($kind === 'blocklist') {
-            $count += tk_dashboard_widget_current_blocklist_count();
-        }
-        return $count;
+        return tk_dashboard_widget_security_events_count($since, $kind);
     }
     if ($kind === 'brute') {
         return tk_dashboard_widget_login_failed_count($since);
     }
     if ($kind === 'blocklist') {
-        return tk_dashboard_widget_firewall_count($since, 'blocklist') + tk_dashboard_widget_current_blocklist_count();
+        return tk_dashboard_widget_firewall_count($since, 'blocklist');
     }
     if ($kind === 'complex') {
         return tk_dashboard_widget_firewall_count($since, 'complex');
     }
-    return tk_dashboard_widget_firewall_count($since, 'all') + tk_dashboard_widget_login_failed_count($since) + tk_dashboard_widget_current_blocklist_count();
+    return tk_dashboard_widget_firewall_count($since, 'all') + tk_dashboard_widget_login_failed_count($since);
 }
 
 function tk_dashboard_widget_use_security_events(): bool {
@@ -676,7 +672,7 @@ function tk_render_attacks_blocked_dashboard_widget() {
     );
     // About 16 aggregate queries over the event tables; one dashboard view every 5 minutes is accurate enough.
     $cached = get_transient('tk_dashboard_attacks_summary');
-    if (!is_array($cached) || ($cached['today_start'] ?? 0) !== $today_start) {
+    if (!is_array($cached) || ($cached['today_start'] ?? 0) !== $today_start || !isset($cached['active_blocklist'])) {
         $summary = array();
         foreach ($ranges as $key => $since) {
             $complex = tk_dashboard_widget_attacks_count($since, 'complex');
@@ -692,6 +688,7 @@ function tk_render_attacks_blocked_dashboard_widget() {
         $cached = array(
             'today_start' => $today_start,
             'summary' => $summary,
+            'active_blocklist' => tk_dashboard_widget_current_blocklist_count(),
             'series_24h' => tk_dashboard_widget_attack_chart_series(1),
             'series_30d' => tk_dashboard_widget_attack_chart_series(30),
             'top_countries' => tk_dashboard_widget_top_countries($ranges['week'], 5),
@@ -712,15 +709,23 @@ function tk_render_attacks_blocked_dashboard_widget() {
         return array_slice($rows, 0, 5);
     }, $cached['top_ips']);
     $last_event_time = 0;
-    foreach (tk_dashboard_widget_firewall_events() as $event) {
-        $last_event_time = max($last_event_time, isset($event['time']) ? (int) $event['time'] : 0);
-    }
-    if (tk_dashboard_widget_login_table_exists()) {
+    if (tk_dashboard_widget_use_security_events()) {
         global $wpdb;
-        $table = tk_login_log_table();
-        $last_login_time = $wpdb->get_var($wpdb->prepare("SELECT time FROM {$table} WHERE status = %s ORDER BY time DESC LIMIT 1", 'failed'));
-        if (is_string($last_login_time) && $last_login_time !== '') {
-            $last_event_time = max($last_event_time, strtotime($last_login_time . ' GMT') ?: 0);
+        $last_blocked_time = $wpdb->get_var($wpdb->prepare('SELECT MAX(time) FROM ' . tk_security_events_table() . ' WHERE event_type = %s', 'blocked'));
+        if (is_string($last_blocked_time) && $last_blocked_time !== '') {
+            $last_event_time = strtotime($last_blocked_time . ' GMT') ?: 0;
+        }
+    } else {
+        foreach (tk_dashboard_widget_firewall_events() as $event) {
+            $last_event_time = max($last_event_time, isset($event['time']) ? (int) $event['time'] : 0);
+        }
+        if (tk_dashboard_widget_login_table_exists()) {
+            global $wpdb;
+            $table = tk_login_log_table();
+            $last_login_time = $wpdb->get_var($wpdb->prepare("SELECT time FROM {$table} WHERE status = %s ORDER BY time DESC LIMIT 1", 'failed'));
+            if (is_string($last_login_time) && $last_login_time !== '') {
+                $last_event_time = max($last_event_time, strtotime($last_login_time . ' GMT') ?: 0);
+            }
         }
     }
     $updated_label = $last_event_time > 0 ? human_time_diff($last_event_time, $now) . ' ago' : 'No blocked attacks yet';
@@ -751,7 +756,7 @@ function tk_render_attacks_blocked_dashboard_widget() {
 
         <div class="tk-attacks-summary-title">
             <strong>Firewall Summary:</strong> Attacks Blocked for <?php echo esc_html(wp_parse_url(home_url('/'), PHP_URL_HOST) ?: get_bloginfo('name')); ?>
-            <span class="tk-attacks-summary-note">Blocklist includes active blocked IP/rule entries.</span>
+            <span class="tk-attacks-summary-note">Active blocklist entries (IP/rule): <?php echo esc_html(number_format_i18n((int) $cached['active_blocklist'])); ?></span>
         </div>
         <div class="tk-attacks-table-scroll" role="region" tabindex="0" aria-label="Firewall summary"><table class="widefat striped">
             <thead>
