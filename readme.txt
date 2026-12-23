@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.9.13
+Stable tag: 2.9.14
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,7 +12,7 @@ Tool Kits is an admin toolkit plugin for:
 - DB Migrate: SQL export, serialized-safe Find & Replace, and table prefix rename.
 - DB Cleanup: Clean revisions, trash, spam, transients, safely unused ACF data, and optimize tables.
 - Security: Hide Login, Captcha, Anti-spam Contact (CF7), login rate limiting, Login Log, and Hardening.
-- Vulnerability Scanner: review outdated WordPress core, plugins, themes, inactive components, and security-sensitive configuration.
+- Vulnerability Scanner: check WordPress core, plugins, and themes against the free WPVulnerability.net CVE database, and review outdated or inactive components and security-sensitive configuration.
 - Brute Force Protection: dedicated login protection workflow for rate limiting, progressive lockout, bad username blocking, origin guard, honey traps, and scanner traps.
 - Incident Response: investigation and malware removal tracking, post-incident blocklist removal, and post-incident search engine security cleanup.
 
@@ -84,6 +84,15 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.14 =
+Feature release: the Vulnerability Scanner now checks known vulnerabilities (CVE). No settings change.
+
+- Scan Now matches the installed versions of WordPress core, every plugin, and every theme against the free WPVulnerability.net database, which combines CVE, Wordfence, WPScan, Patchstack and EUVD advisories. No API key is needed.
+- Each affected component gets one row with the number of advisories, the most severe CVE ids and CVSS scores, the highest severity, the version that fixes all of them, and a link to the most severe advisory. Advisories with no fix listed are called out, with a recommendation to deactivate or replace the component.
+- External service: a scan sends the slugs of installed plugins and themes and the WordPress version to wpvulnerability.net. Installed plugin and theme versions are not sent; they are matched on the site. Nothing is sent until an administrator runs a scan.
+- Lookups are cached for 12 hours. With "Refresh" checked, lookups older than one hour are fetched again. A scan spends at most 20 seconds on lookups; components it could not check are listed as a finding instead of being treated as safe, and the next scan continues from the cache.
+- A custom plugin whose folder name matches a WordPress.org plugin can show that plugin's advisories.
 
 = 2.9.13 =
 Performance release for the Image Optimizer front-end rewrite. No settings change.

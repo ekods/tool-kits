@@ -165,6 +165,11 @@ const cases = [
     "source": ["<?php", "require __DIR__ . '/content-modal-regression.php';"]
   },
   {
+    "name": "vulnerability-cve",
+    "runtime": "php",
+    "source": ["<?php", "require __DIR__ . '/vulnerability-cve-regression.php';"]
+  },
+  {
     "name": "content-seo-fix-all",
     "runtime": "php",
     "source": ["<?php", "require __DIR__ . '/content-fixes-regression.php';"]
