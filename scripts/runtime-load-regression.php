@@ -128,6 +128,7 @@ foreach (array_keys($admin_files) as $file) {
 $allowed = array(
     'admin-menu.php:tk_render_db_tools_page', 'admin-menu.php:tk_render_theme_checker_page', 'admin-menu.php:tk_render_user_id_change_panel',
     'admin-menu.php:tk_render_optimization_page', 'admin-menu.php:tk_health_center_allowed', 'db-cleanup.php:tk_render_db_tools_page',
+    'admin-menu.php:tk_weekly_summary_build',
     'security-hardening.php:tk_html_scan_allowed', 'health-center-summary.php:tk_health_center_allowed',
 );
 $unexpected = array();

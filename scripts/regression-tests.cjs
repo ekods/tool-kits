@@ -165,6 +165,11 @@ const cases = [
     "source": ["<?php", "require __DIR__ . '/content-modal-regression.php';"]
   },
   {
+    "name": "weekly-summary",
+    "runtime": "php",
+    "source": ["<?php", "require __DIR__ . '/weekly-summary-regression.php';"]
+  },
+  {
     "name": "wp-cli-settings",
     "runtime": "php",
     "source": ["<?php", "require __DIR__ . '/cli-settings-regression.php';"]

@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.9.18
+Stable tag: 2.9.19
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -14,6 +14,7 @@ Tool Kits is an admin toolkit plugin for:
 - Security: Hide Login, Captcha, Anti-spam Contact (CF7), login rate limiting, Login Log, and Hardening.
 - Vulnerability Scanner: check WordPress core, plugins, and themes against the free WPVulnerability.net CVE database, and review outdated or inactive components and security-sensitive configuration.
 - File Integrity Monitoring: check WordPress core against WordPress.org checksums, and scan plugin files daily against their WordPress.org release or a saved snapshot.
+- Weekly Summary: an optional Monday report of blocked traffic, logins, waiting updates and the latest scan results, sent by email, webhook or Telegram.
 - WP-CLI: `wp toolkits vuln-scan`, `wp toolkits fim-core` and `wp toolkits fim-plugins` for server cron jobs and CI, `wp toolkits access` to restore access for a locked-out administrator, and `wp toolkits settings export|import` to copy settings between sites.
 - Brute Force Protection: dedicated login protection workflow for rate limiting, progressive lockout, bad username blocking, origin guard, honey traps, and scanner traps.
 - Incident Response: investigation and malware removal tracking, post-incident blocklist removal, and post-incident search engine security cleanup.
@@ -86,6 +87,16 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.19 =
+Feature release: weekly summary by email, webhook or Telegram. Off until turned on.
+
+- Weekly Summary under Tool Kits > Access & License > Alerts sends a report every Monday at 08:00 site time to the configured alert channels: email, webhook and Telegram. The Master Alert Toggle also stops it.
+- The report covers the last 7 days: blocked requests by type, successful logins, the five most blocked IPs, and the number of IPs on the login block list now.
+- It lists the WordPress, plugin and theme updates WordPress already knows about, without a new update check.
+- It shows the latest vulnerability scan with counts by severity and its critical and high findings, and the latest plugin file integrity result. A scan older than a week is marked so it can be run again.
+- A Needs attention list at the top, and in the subject, flags a WordPress update, critical or high vulnerabilities and plugin file issues.
+- Save & Send Weekly Summary Now sends the current report to every channel immediately and shows each channel's result.
 
 = 2.9.18 =
 Feature release: WP-CLI settings export and import, and a fix for the Replace import. No settings change.

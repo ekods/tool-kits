@@ -988,6 +988,7 @@ function tk_option_init_defaults() {
         'monitoring_tamper_enabled' => 1,
         'monitoring_tamper_hashes' => array(),
         'fim_plugins_enabled' => 1,
+        'weekly_summary_enabled' => 0,
         'heartbeat_enabled' => 0,
         'heartbeat_interval' => 86400,
         'heartbeat_collector_url' => '',

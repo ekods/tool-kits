@@ -1160,6 +1160,7 @@ function tk_render_toolkits_access_page() {
     $alert_admin_created = (int) tk_get_option('toolkits_alert_admin_created', 1);
     $alert_role_change = (int) tk_get_option('toolkits_alert_role_change', 1);
     $alert_admin_ip = (int) tk_get_option('toolkits_alert_admin_login_new_ip', 1);
+    $weekly_summary = (int) tk_get_option('weekly_summary_enabled', 0);
     $collector_url = tk_toolkits_collector_url();
     $collector_key = tk_heartbeat_auth_key();
     $license_server_url = tk_license_server_url();
@@ -1497,6 +1498,8 @@ function tk_render_toolkits_access_page() {
                         tk_render_switch('toolkits_alert_role_change', 'User Role Escalation', 'Get notified when a user is promoted to a higher capability role.', $alert_role_change);
                         
                         tk_render_switch('toolkits_alert_admin_login_new_ip', 'Admin Login from New IP', 'Detect and alert on administrator logins from unrecognized IP addresses.', $alert_admin_ip);
+
+                        tk_render_switch('weekly_summary_enabled', 'Weekly Summary', 'Every Monday at 08:00 site time: blocked traffic, logins, waiting updates and the latest scan results, sent to the channels below.', $weekly_summary);
                         ?>
 
                         <div style="margin-top:24px;">
@@ -1521,6 +1524,7 @@ function tk_render_toolkits_access_page() {
                         <div style="margin-top:24px; padding-top:20px; border-top:1px solid var(--tk-border-soft);">
                             <button class="button button-primary button-hero">Save Alert Settings</button>
                             <button class="button button-secondary button-hero" name="tk_alert_test" value="1">Save &amp; Send Test Alert</button>
+                            <button class="button button-secondary button-hero" name="tk_alert_test" value="summary">Save &amp; Send Weekly Summary Now</button>
                         </div>
                     </form>
                 </div>
@@ -1813,8 +1817,10 @@ function tk_toolkits_access_save() {
         tk_update_option('toolkits_alert_admin_created', !empty($_POST['toolkits_alert_admin_created']) ? 1 : 0);
         tk_update_option('toolkits_alert_role_change', !empty($_POST['toolkits_alert_role_change']) ? 1 : 0);
         tk_update_option('toolkits_alert_admin_login_new_ip', !empty($_POST['toolkits_alert_admin_login_new_ip']) ? 1 : 0);
+        tk_update_option('weekly_summary_enabled', !empty($_POST['weekly_summary_enabled']) ? 1 : 0);
         if (!empty($_POST['tk_alert_test'])) {
-            $test = tk_toolkits_send_test_alert($telegram_token !== '' && !preg_match('/^\d+:[A-Za-z0-9_-]+$/', $telegram_token));
+            $content = $_POST['tk_alert_test'] === 'summary' ? tk_weekly_summary_build(time()) : array();
+            $test = tk_toolkits_send_test_alert($telegram_token !== '' && !preg_match('/^\d+:[A-Za-z0-9_-]+$/', $telegram_token), $content);
             set_transient('tk_alert_test_result_' . get_current_user_id(), $test['message'], 5 * MINUTE_IN_SECONDS);
             tk_toolkits_audit_log('access_update', array('user' => wp_get_current_user()->user_login));
             wp_redirect(admin_url('admin.php?page=tool-kits-access&tk_saved=1&tk_test=alert&tk_test_status=' . $test['status'] . '#' . $tab));
@@ -1858,10 +1864,11 @@ function tk_toolkits_license_reset() {
 }
 
 /** Sends a test alert to every configured channel right away, bypassing the queue, and reports each result. */
-function tk_toolkits_send_test_alert(bool $invalid_token = false): array {
+/** Sends a test alert, or the given subject and message, to each channel now and reports the result per channel. */
+function tk_toolkits_send_test_alert(bool $invalid_token = false, array $content = array()): array {
     $site = tk_security_alert_site_context();
-    $subject = '[' . $site['site_name'] . '] Tool Kits: Test alert';
-    $message = "This is a test alert from Tool Kits.\n\nSite: " . $site['home_url'] . "\nSent by: " . wp_get_current_user()->user_login . "\nTime: " . wp_date('Y-m-d H:i:s T');
+    $subject = $content['subject'] ?? '[' . $site['site_name'] . '] Tool Kits: Test alert';
+    $message = $content['message'] ?? "This is a test alert from Tool Kits.\n\nSite: " . $site['home_url'] . "\nSent by: " . wp_get_current_user()->user_login . "\nTime: " . wp_date('Y-m-d H:i:s T');
     $channels = array(
         'email' => tk_security_alert_email(),
         'telegram' => tk_security_alert_telegram_target(),
