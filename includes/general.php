@@ -454,7 +454,13 @@ function tk_general_diagnostics_export(): void {
     tk_general_download_json('tool-kits-diagnostics-' . gmdate('Ymd-His') . '.json', tk_general_diagnostics_payload());
 }
 
-function tk_general_clean_import_options(array $incoming): array {
+// Access control stays as configured on this site; an imported file must not change who can manage Tool Kits.
+function tk_general_import_protected_keys(): array {
+    return array('toolkits_owner_user_id', 'toolkits_owner_only_enabled', 'toolkits_allowed_roles', 'toolkits_ip_allowlist', 'toolkits_lock_enabled');
+}
+
+function tk_general_clean_import_options(array $incoming, ?bool $allow_unfiltered_html = null): array {
+    $allow_unfiltered_html = $allow_unfiltered_html ?? current_user_can('unfiltered_html');
     $clean = array();
     foreach ($incoming as $key => $value) {
         if (!is_string($key) || !preg_match('/^[a-z0-9_]+$/', $key)) {
@@ -464,19 +470,62 @@ function tk_general_clean_import_options(array $incoming): array {
             continue;
         }
         if (in_array($key, array('google_tag_manager_head', 'google_tag_manager_body'), true)
-            && (!current_user_can('unfiltered_html') || !is_string($value))) {
+            && (!$allow_unfiltered_html || !is_string($value))) {
             continue;
         }
         if (is_object($value)) {
             continue;
         }
-        // Access control stays as configured on this site; an imported file must not change who can manage Tool Kits.
-        if (in_array($key, array('toolkits_owner_user_id', 'toolkits_owner_only_enabled', 'toolkits_allowed_roles', 'toolkits_ip_allowlist', 'toolkits_lock_enabled'), true)) {
+        if (in_array($key, tk_general_import_protected_keys(), true)) {
             continue;
         }
         $clean[$key] = $value;
     }
     return $clean;
+}
+
+/**
+ * Works out the tk_options an import would write, without writing them.
+ *
+ * @return array{ok: bool, message: string, keys: int, next: array}
+ */
+function tk_general_settings_import_prepare($data, bool $replace, ?bool $allow_unfiltered_html = null): array {
+    if (!is_array($data)) {
+        return array('ok' => false, 'message' => 'Invalid JSON file.', 'keys' => 0, 'next' => array());
+    }
+    $incoming = array();
+    if (isset($data['options']) && is_array($data['options'])) {
+        $incoming = $data['options'];
+    } elseif (isset($data['tk_options']) && is_array($data['tk_options'])) {
+        $incoming = $data['tk_options'];
+    }
+
+    $clean = tk_general_clean_import_options($incoming, $allow_unfiltered_html);
+    if (empty($clean)) {
+        return array('ok' => false, 'message' => 'No valid Tool Kits settings found.', 'keys' => 0, 'next' => array());
+    }
+
+    $current = tk_get_options();
+    $next = array_merge($current, $clean);
+    if ($replace) {
+        // Replace drops every other key, but access control is kept from this site.
+        $next = $clean;
+        foreach (tk_general_import_protected_keys() as $key) {
+            if (array_key_exists($key, $current)) {
+                $next[$key] = $current[$key];
+            }
+        }
+    }
+    return array('ok' => true, 'message' => count($clean) . ' settings imported.', 'keys' => count($clean), 'next' => $next);
+}
+
+function tk_general_settings_import_write(array $plan, bool $replace, string $user): void {
+    update_option('tk_options', $plan['next'], false);
+    tk_toolkits_audit_log('settings_import', array(
+        'mode' => $replace ? 'replace' : 'merge',
+        'keys' => $plan['keys'],
+        'user' => $user,
+    ));
 }
 
 function tk_general_settings_import(): void {
@@ -492,36 +541,15 @@ function tk_general_settings_import(): void {
     }
 
     $raw = file_get_contents($_FILES['settings_file']['tmp_name']);
-    $data = is_string($raw) ? json_decode($raw, true) : null;
-    if (!is_array($data)) {
-        wp_safe_redirect(admin_url('admin.php?page=tool-kits-general&tk_imported=fail&tk_import_msg=' . rawurlencode('Invalid JSON file.') . '#maintenance'));
-        exit;
-    }
-
-    $incoming = array();
-    if (isset($data['options']) && is_array($data['options'])) {
-        $incoming = $data['options'];
-    } elseif (isset($data['tk_options']) && is_array($data['tk_options'])) {
-        $incoming = $data['tk_options'];
-    }
-
-    $clean = tk_general_clean_import_options($incoming);
-    if (empty($clean)) {
-        wp_safe_redirect(admin_url('admin.php?page=tool-kits-general&tk_imported=fail&tk_import_msg=' . rawurlencode('No valid Tool Kits settings found.') . '#maintenance'));
-        exit;
-    }
-
-    $current = tk_get_options();
     $replace = !empty($_POST['replace_settings']);
-    $next = $replace ? $clean : array_merge($current, $clean);
-    update_option('tk_options', $next, false);
-    tk_toolkits_audit_log('settings_import', array(
-        'mode' => $replace ? 'replace' : 'merge',
-        'keys' => count($clean),
-        'user' => wp_get_current_user()->user_login,
-    ));
+    $plan = tk_general_settings_import_prepare(is_string($raw) ? json_decode($raw, true) : null, $replace);
+    if (!$plan['ok']) {
+        wp_safe_redirect(admin_url('admin.php?page=tool-kits-general&tk_imported=fail&tk_import_msg=' . rawurlencode($plan['message']) . '#maintenance'));
+        exit;
+    }
+    tk_general_settings_import_write($plan, $replace, wp_get_current_user()->user_login);
 
-    wp_safe_redirect(admin_url('admin.php?page=tool-kits-general&tk_imported=ok&tk_import_msg=' . rawurlencode(count($clean) . ' settings imported.') . '#maintenance'));
+    wp_safe_redirect(admin_url('admin.php?page=tool-kits-general&tk_imported=ok&tk_import_msg=' . rawurlencode($plan['message']) . '#maintenance'));
     exit;
 }
 

@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.9.17
+Stable tag: 2.9.18
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -14,7 +14,7 @@ Tool Kits is an admin toolkit plugin for:
 - Security: Hide Login, Captcha, Anti-spam Contact (CF7), login rate limiting, Login Log, and Hardening.
 - Vulnerability Scanner: check WordPress core, plugins, and themes against the free WPVulnerability.net CVE database, and review outdated or inactive components and security-sensitive configuration.
 - File Integrity Monitoring: check WordPress core against WordPress.org checksums, and scan plugin files daily against their WordPress.org release or a saved snapshot.
-- WP-CLI: `wp toolkits vuln-scan`, `wp toolkits fim-core` and `wp toolkits fim-plugins` for server cron jobs and CI, and `wp toolkits access` to restore access for a locked-out administrator.
+- WP-CLI: `wp toolkits vuln-scan`, `wp toolkits fim-core` and `wp toolkits fim-plugins` for server cron jobs and CI, `wp toolkits access` to restore access for a locked-out administrator, and `wp toolkits settings export|import` to copy settings between sites.
 - Brute Force Protection: dedicated login protection workflow for rate limiting, progressive lockout, bad username blocking, origin guard, honey traps, and scanner traps.
 - Incident Response: investigation and malware removal tracking, post-incident blocklist removal, and post-incident search engine security cleanup.
 
@@ -86,6 +86,14 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.18 =
+Feature release: WP-CLI settings export and import, and a fix for the Replace import. No settings change.
+
+- `wp toolkits settings export [<file>]` writes the same JSON as Tool Kits > General > Maintenance > Export Settings, to standard output or to a file readable only by its owner. The file holds API keys and other saved secrets.
+- `wp toolkits settings import <file>` merges the settings from an export; `--replace` replaces them, `--dry-run` lists the settings that would be added, changed or reset to default without saving, and `-` reads standard input. Importing an unchanged export saves nothing.
+- The import follows the same rules as wp-admin: access control (owner-only mode, owner, allowed roles, IP allowlist, lock) is never imported, and report data and invalid keys are skipped. From WP-CLI, Google Tag Manager snippets are imported unless DISALLOW_UNFILTERED_HTML is set.
+- Fix: a Replace import from wp-admin no longer turns off Tool Kits owner-only mode, the IP allowlist, allowed roles and the lock. These now keep this site's values in both merge and replace.
 
 = 2.9.17 =
 Feature release: WP-CLI commands to restore access for a locked-out administrator. No settings change.

@@ -382,5 +382,108 @@ class TK_CLI_Access_Command {
     }
 }
 
+/**
+ * Exports and imports Tool Kits settings as the JSON file used by Tool Kits > General > Maintenance.
+ */
+class TK_CLI_Settings_Command {
+
+    /**
+     * Exports Tool Kits settings as JSON.
+     *
+     * The file holds API keys and other secrets saved in the settings: keep it private.
+     *
+     * ## OPTIONS
+     *
+     * [<file>]
+     * : File to write. Without it the JSON goes to standard output.
+     *
+     * ## EXAMPLES
+     *
+     *     wp toolkits settings export tool-kits-settings.json
+     *     wp toolkits settings export > tool-kits-settings.json
+     */
+    public function export($args, $assoc_args): void {
+        $json = wp_json_encode(tk_general_settings_payload(false), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+        if (!is_string($json)) {
+            WP_CLI::error('Unable to encode the settings as JSON.');
+        }
+        tk_toolkits_audit_log('settings_export', array('user' => 'wp-cli'));
+        if (!isset($args[0])) {
+            WP_CLI::line($json);
+            return;
+        }
+        $file = (string) $args[0];
+        if (file_put_contents($file, $json . "\n") === false) {
+            WP_CLI::error(sprintf('Unable to write %s.', $file));
+        }
+        @chmod($file, 0600);
+        WP_CLI::success(sprintf('%d settings exported to %s. The file holds secrets: keep it private.', count(tk_get_options()), $file));
+    }
+
+    /**
+     * Imports Tool Kits settings from a JSON export.
+     *
+     * Access control (owner-only mode, owner, allowed roles, IP allowlist, lock) is never imported and stays as set on this site.
+     *
+     * ## OPTIONS
+     *
+     * <file>
+     * : Settings JSON file, or - to read standard input.
+     *
+     * [--replace]
+     * : Replace all settings instead of merging. Settings missing from the file go back to their defaults.
+     *
+     * [--dry-run]
+     * : List the settings that would change, without saving.
+     *
+     * ## EXAMPLES
+     *
+     *     wp toolkits settings import tool-kits-settings.json --dry-run
+     *     wp toolkits settings import tool-kits-settings.json
+     *     wp toolkits settings import tool-kits-settings.json --replace
+     */
+    public function import($args, $assoc_args): void {
+        $file = (string) $args[0];
+        $raw = $file === '-' ? stream_get_contents(STDIN) : (is_file($file) && is_readable($file) ? file_get_contents($file) : false);
+        if (!is_string($raw)) {
+            WP_CLI::error(sprintf('Unable to read %s.', $file));
+        }
+        $replace = !empty($assoc_args['replace']);
+        // The shell user is the site operator, so script snippets are allowed unless the site disables unfiltered HTML.
+        $plan = tk_general_settings_import_prepare(json_decode($raw, true), $replace, !(defined('DISALLOW_UNFILTERED_HTML') && DISALLOW_UNFILTERED_HTML));
+        if (!$plan['ok']) {
+            WP_CLI::error($plan['message']);
+        }
+
+        $current = tk_get_options();
+        $changes = array();
+        foreach ($plan['next'] as $key => $value) {
+            if (!array_key_exists($key, $current)) {
+                $changes[] = array('setting' => (string) $key, 'change' => 'added');
+            } elseif ($current[$key] !== $value) {
+                $changes[] = array('setting' => (string) $key, 'change' => 'changed');
+            }
+        }
+        foreach (array_diff_key($current, $plan['next']) as $key => $value) {
+            $changes[] = array('setting' => (string) $key, 'change' => 'reset to default');
+        }
+
+        if (!empty($assoc_args['dry-run'])) {
+            if (!empty($changes)) {
+                WP_CLI\Utils\format_items('table', $changes, array('setting', 'change'));
+            }
+            WP_CLI::success(sprintf('Dry run: %d setting(s) would change. Nothing was saved.', count($changes)));
+            return;
+        }
+        if (empty($changes)) {
+            WP_CLI::success('The settings already match the file; nothing to import.');
+            return;
+        }
+        tk_general_settings_import_write($plan, $replace, 'wp-cli');
+        WP_CLI::success(sprintf('%d setting(s) changed (%s).', count($changes), $replace ? 'replace' : 'merge'));
+    }
+}
+
 WP_CLI::add_command('toolkits', 'TK_CLI_Command');
 WP_CLI::add_command('toolkits access', 'TK_CLI_Access_Command');
+WP_CLI::add_command('toolkits settings', 'TK_CLI_Settings_Command');
