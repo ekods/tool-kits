@@ -16,6 +16,9 @@ function tk_image_opt_init() {
     add_action('template_redirect', 'tk_image_opt_start_output_rewrite', 1);
     add_action('add_attachment', 'tk_image_opt_forget_attachment_id');
     add_action('delete_attachment', 'tk_image_opt_forget_attachment_id');
+    add_filter('wp_update_attachment_metadata', 'tk_image_opt_frontend_cache_flush_filter', 10, 1);
+    add_action('update_option_tk_options', 'tk_image_opt_frontend_cache_settings_changed', 10, 2);
+    add_action('shutdown', 'tk_image_opt_frontend_cache_save', 100);
 }
 
 function tk_image_opt_on_upload($metadata, $attachment_id) {
@@ -46,13 +49,29 @@ function tk_image_opt_original_only_srcset($sources, $size_array, $image_src, $i
     if (is_admin() || !tk_image_opt_original_only_srcset_enabled() || !is_array($sources) || empty($sources) || !is_array($image_meta)) {
         return $sources;
     }
+    $cache_key = 'srcset:' . (int) $attachment_id . '|' . md5(serialize(array($sources, $image_meta['file'] ?? '', $image_meta['original_image'] ?? '')));
+    $cached = tk_image_opt_frontend_cache_get($cache_key);
+    if ($cached !== null && is_array($cached['v'])) {
+        return $cached['v'];
+    }
+    $result = tk_image_opt_original_only_srcset_sources($sources, $image_meta, $attachment_id);
+    $urls = array();
+    foreach ($result as $source) {
+        if (is_array($source) && isset($source['url']) && !in_array($source, $sources, true)) {
+            $urls[] = (string) $source['url'];
+        }
+    }
+    tk_image_opt_frontend_cache_set($cache_key, $result, tk_image_opt_frontend_cache_files($urls));
+    return $result;
+}
 
+function tk_image_opt_original_only_srcset_sources(array $sources, array $image_meta, $attachment_id): array {
     $width = isset($image_meta['width']) ? (int) $image_meta['width'] : 0;
     $relative_file = isset($image_meta['file']) && is_string($image_meta['file']) ? ltrim($image_meta['file'], '/') : '';
     $url = '';
 
     $full_file = tk_image_opt_source_file($attachment_id, $image_meta);
-    $full_size = $full_file !== '' ? @getimagesize($full_file) : false;
+    $full_size = $full_file !== '' ? tk_image_opt_dimensions($full_file) : false;
     if ($full_size) {
         $url = tk_image_opt_path_to_upload_url($full_file);
         $width = (int) $full_size[0];
@@ -167,16 +186,158 @@ function &tk_image_opt_render_memo() {
     return $memo;
 }
 
+/** Width and height of a local image ([0] and [1], as getimagesize()), or false. */
 function tk_image_opt_dimensions(string $path) {
     $memo = &tk_image_opt_render_memo();
     if ($memo !== null && array_key_exists('size:' . $path, $memo)) {
         return $memo['size:' . $path];
     }
-    $size = $path !== '' ? @getimagesize($path) : false;
+    $cached = $path !== '' ? tk_image_opt_frontend_cache_get('size:' . $path) : null;
+    if ($cached !== null) {
+        $size = $cached['v'];
+    } else {
+        $size = $path !== '' ? @getimagesize($path) : false;
+        $size = is_array($size) ? array((int) $size[0], (int) $size[1]) : false;
+        if ($path !== '') {
+            tk_image_opt_frontend_cache_set('size:' . $path, $size, array($path));
+        }
+    }
     if ($memo !== null) {
         $memo['size:' . $path] = $size;
     }
     return $size;
+}
+
+/**
+ * Cross-request cache for the front-end rewrite. Resolving one image URL stats up to a dozen files, reads a
+ * derivative report and may scan postmeta (attachment_url_to_postid); a page repeats that for every image on
+ * every uncached render. Results are kept for 6 hours, in the object cache when there is one and otherwise in one
+ * non-autoloaded option written once at shutdown. Each entry lists the files its answer points to and is dropped
+ * when one is gone, so a deleted derivative never becomes a broken image. New derivatives, attachment changes
+ * and image settings empty the cache. Only used while a front-end render is being rewritten.
+ */
+const TK_IMAGE_OPT_FRONTEND_CACHE_TTL = 6 * 3600;
+const TK_IMAGE_OPT_FRONTEND_CACHE_MAX = 1000;
+
+function &tk_image_opt_frontend_cache_state() {
+    static $state = null;
+    return $state;
+}
+
+function tk_image_opt_frontend_cache_read(): array {
+    $map = wp_using_ext_object_cache() ? wp_cache_get('map', 'tk_image_opt') : get_option('tk_image_opt_frontend_map', array());
+    return is_array($map) ? $map : array();
+}
+
+function tk_image_opt_frontend_cache_write(array $map): void {
+    if (wp_using_ext_object_cache()) {
+        wp_cache_set('map', $map, 'tk_image_opt', TK_IMAGE_OPT_FRONTEND_CACHE_TTL);
+        return;
+    }
+    update_option('tk_image_opt_frontend_map', $map, false);
+}
+
+/** array('v' => value) on a valid hit, otherwise null. */
+function tk_image_opt_frontend_cache_get(string $key): ?array {
+    $memo = &tk_image_opt_render_memo();
+    if ($memo === null) {
+        return null;
+    }
+    $state = &tk_image_opt_frontend_cache_state();
+    if ($state === null) {
+        $map = tk_image_opt_frontend_cache_read();
+        $state = array(
+            'token' => (string) ($map['token'] ?? ''),
+            'entries' => isset($map['entries']) && is_array($map['entries']) ? $map['entries'] : array(),
+            'new' => array(),
+        );
+    }
+    $entry = $state['new'][md5($key)] ?? $state['entries'][md5($key)] ?? null;
+    if (!is_array($entry) || !array_key_exists('v', $entry) || (int) ($entry['t'] ?? 0) <= time() - TK_IMAGE_OPT_FRONTEND_CACHE_TTL) {
+        return null;
+    }
+    foreach ((array) ($entry['f'] ?? array()) as $file) {
+        if (!is_string($file) || !is_file($file)) {
+            return null;
+        }
+    }
+    return array('v' => $entry['v']);
+}
+
+/** $files: local files the value points to; the entry is ignored once any of them is missing. */
+function tk_image_opt_frontend_cache_set(string $key, $value, array $files = array()): void {
+    $memo = &tk_image_opt_render_memo();
+    $state = &tk_image_opt_frontend_cache_state();
+    if ($memo === null || $state === null) {
+        return;
+    }
+    $state['new'][md5($key)] = array('v' => $value, 't' => time(), 'f' => array_values(array_filter($files, 'strlen')));
+}
+
+/** Local files behind the rewritten URLs of an answer, for the cache's existence check. */
+function tk_image_opt_frontend_cache_files(array $urls): array {
+    $files = array();
+    foreach ($urls as $url) {
+        $path = is_string($url) && $url !== '' ? tk_image_opt_url_to_local_path((string) strtok($url, '?')) : '';
+        if ($path !== '') {
+            $files[] = $path;
+        }
+    }
+    return array_values(array_unique($files));
+}
+
+function tk_image_opt_frontend_cache_save(): void {
+    $state = &tk_image_opt_frontend_cache_state();
+    if ($state === null || empty($state['new'])) {
+        return;
+    }
+    if (!wp_using_ext_object_cache()) {
+        // Compare with the stored map, not this request's copy: a flush since the render started wins.
+        wp_cache_delete('tk_image_opt_frontend_map', 'options');
+    }
+    $current = tk_image_opt_frontend_cache_read();
+    if ((string) ($current['token'] ?? '') !== $state['token']) {
+        $state['new'] = array();
+        return;
+    }
+    $entries = isset($current['entries']) && is_array($current['entries']) ? $current['entries'] : array();
+    $entries = array_merge($entries, $state['new']);
+    if (count($entries) > TK_IMAGE_OPT_FRONTEND_CACHE_MAX) {
+        uasort($entries, function($a, $b) { return (int) ($b['t'] ?? 0) <=> (int) ($a['t'] ?? 0); });
+        $entries = array_slice($entries, 0, (int) (TK_IMAGE_OPT_FRONTEND_CACHE_MAX * 0.8), true);
+    }
+    $token = $state['token'] !== '' ? $state['token'] : wp_generate_password(12, false, false);
+    tk_image_opt_frontend_cache_write(array('token' => $token, 'entries' => $entries));
+    $state['token'] = $token;
+    $state['entries'] = $entries;
+    $state['new'] = array();
+}
+
+/** A new token makes renders that started earlier discard their answers instead of saving them. */
+function tk_image_opt_frontend_cache_flush(): void {
+    $state = &tk_image_opt_frontend_cache_state();
+    $state = null;
+    if (!wp_using_ext_object_cache() && get_option('tk_image_opt_frontend_map', null) === null) {
+        return;
+    }
+    tk_image_opt_frontend_cache_write(array('token' => wp_generate_password(12, false, false), 'entries' => array()));
+}
+
+function tk_image_opt_frontend_cache_flush_filter($metadata) {
+    tk_image_opt_frontend_cache_flush();
+    return $metadata;
+}
+
+function tk_image_opt_frontend_cache_settings_changed($old, $new): void {
+    $old = is_array($old) ? $old : array();
+    $new = is_array($new) ? $new : array();
+    foreach (array_unique(array_merge(array_keys($old), array_keys($new))) as $key) {
+        if ((strpos((string) $key, 'image_opt_') === 0 || strpos((string) $key, 'webp_') === 0)
+            && ($old[$key] ?? null) !== ($new[$key] ?? null)) {
+            tk_image_opt_frontend_cache_flush();
+            return;
+        }
+    }
 }
 
 function tk_image_opt_rewrite_html_buffer($html) {
@@ -223,11 +384,17 @@ function tk_image_opt_frontend_url(string $url): string {
     if ($memo !== null && isset($memo['url:' . $url])) {
         return $memo['url:' . $url];
     }
-    $result = $url;
-    if (tk_image_opt_original_only_srcset_enabled()) {
-        $result = tk_image_opt_original_url_for_intermediate_url($result);
+    $cached = tk_image_opt_frontend_cache_get('url:' . $url);
+    if ($cached !== null) {
+        $result = (string) $cached['v'];
+    } else {
+        $result = $url;
+        if (tk_image_opt_original_only_srcset_enabled()) {
+            $result = tk_image_opt_original_url_for_intermediate_url($result);
+        }
+        $result = tk_image_opt_frontend_optimize_enabled() ? tk_image_opt_get_or_create_optimized_url($result) : $result;
+        tk_image_opt_frontend_cache_set('url:' . $url, $result, $result !== $url ? tk_image_opt_frontend_cache_files(array($result)) : array());
     }
-    $result = tk_image_opt_frontend_optimize_enabled() ? tk_image_opt_get_or_create_optimized_url($result) : $result;
     if ($memo !== null) {
         // The result maps to itself, so URLs already rewritten earlier in the render are not resolved again.
         $memo['url:' . $url] = $memo['url:' . $result] = $result;
@@ -264,12 +431,19 @@ function tk_image_opt_forget_attachment_id($attachment_id): void {
             wp_cache_delete(md5($candidate), 'tk_image_opt_ids');
         }
     }
+    tk_image_opt_frontend_cache_flush();
 }
 
 function tk_image_opt_filter_image_src($image, $attachment_id, $size = null, $icon = false) {
     if (is_admin() || $icon || !is_array($image) || !tk_image_opt_frontend_optimize_enabled()) {
         return $image;
     }
+    $cache_key = 'src:' . (int) $attachment_id . '|' . wp_json_encode(array_slice($image, 0, 4));
+    $cached = tk_image_opt_frontend_cache_get($cache_key);
+    if ($cached !== null && is_array($cached['v'])) {
+        return array_replace($image, $cached['v']);
+    }
+    $input_url = (string) ($image[0] ?? '');
     if (tk_image_opt_original_only_srcset_enabled()) {
         $file = tk_image_opt_source_file($attachment_id);
         $full_url = $file !== '' ? tk_image_opt_path_to_upload_url($file) : '';
@@ -284,6 +458,7 @@ function tk_image_opt_filter_image_src($image, $attachment_id, $size = null, $ic
         $image[2] = (int) $dimensions[1];
         $image[3] = false;
     }
+    tk_image_opt_frontend_cache_set($cache_key, array_slice($image, 0, 4, true), (string) $image[0] !== $input_url ? tk_image_opt_frontend_cache_files(array($image[0])) : array());
     return $image;
 }
 

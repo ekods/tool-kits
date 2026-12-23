@@ -77,7 +77,16 @@ function tk_image_opt_pixel_signature(Imagick $image, int $depth = 8): string {
     }
 }
 
-function tk_image_opt_encode(string $source, string $target, $quality): array {
+function tk_image_opt_encode(string $source, string $target, $quality) {
+    $result = tk_image_opt_encode_file($source, $target, $quality);
+    // Front-end pages cached the source URL for this image; let them pick up the new derivative.
+    if (!empty($result['optimized']) && function_exists('tk_image_opt_frontend_cache_flush')) {
+        tk_image_opt_frontend_cache_flush();
+    }
+    return $result;
+}
+
+function tk_image_opt_encode_file(string $source, string $target, $quality): array {
     $failed = array('optimized' => false, 'saved' => 0, 'path' => '', 'reason' => 'Unsupported or unavailable source.');
     $source_real = realpath($source);
     $target_dir = realpath(dirname($target));

@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.9.12
+Stable tag: 2.9.13
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -84,6 +84,13 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.13 =
+Performance release for the Image Optimizer front-end rewrite. No settings change.
+
+- Pages rewritten by the Image Optimizer reuse their image answers across requests instead of resolving every image again on each uncached render. Resolving an image checks up to a dozen files, reads the derivative report and can scan the postmeta table to find its attachment. In a test page with 120 image URLs (30 images in four sizes) this work fell from about 5.6 ms to 0.1 ms, before counting the database lookups it also skips.
+- Answers are kept for up to 6 hours, in the object cache when there is one and otherwise in one option that is not autoloaded and is written at most once per page view.
+- An answer is never used once a file it points to is missing, so a deleted derivative falls back to the original image instead of a broken one. New derivatives, attachment uploads, edits and deletions, and changes to Image Optimizer or WebP settings clear the saved answers. A file replaced outside WordPress, for example over FTP, is picked up within 6 hours.
 
 = 2.9.12 =
 Performance release. No settings change.
