@@ -165,6 +165,11 @@ const cases = [
     "source": ["<?php", "require __DIR__ . '/content-modal-regression.php';"]
   },
   {
+    "name": "wp-cli",
+    "runtime": "php",
+    "source": ["<?php", "require __DIR__ . '/cli-regression.php';"]
+  },
+  {
     "name": "plugin-fim",
     "runtime": "php",
     "source": ["<?php", "require __DIR__ . '/plugin-fim-regression.php';"]

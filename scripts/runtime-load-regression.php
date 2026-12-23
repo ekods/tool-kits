@@ -117,6 +117,9 @@ do {
         foreach ($children[1] as $child) unset($admin_files[$child]);
     }
 } while (count($admin_files) !== $before);
+// cli.php is required only under WP-CLI, which always loads the admin-only modules.
+check_load((bool) preg_match("/if \(defined\('WP_CLI'\) && WP_CLI\) \{\s*require_once TK_PATH \. 'includes\/cli\.php';\s*\}/", $source('../tool-kits.php')), 'cli.php must be loaded only under WP-CLI');
+$admin_files['cli.php'] = true;
 $functions = array();
 foreach (array_keys($admin_files) as $file) {
     preg_match_all('/function\s+(tk_\w+)\s*\(/', $source($file), $defined);

@@ -14,7 +14,17 @@ function tk_fim_init() {
 
 function tk_fim_scan_handler() {
     tk_require_admin_post('tk_fim_scan');
-    
+    $result = tk_fim_core_scan();
+    wp_safe_redirect(add_query_arg(array(
+        'page' => 'tool-kits-monitoring',
+        'tk_fim_status' => $result['ok'] ? 'ok' : 'fail',
+        'tk_fim_msg' => $result['message'],
+    ), admin_url('admin.php')) . '#integrity');
+    exit;
+}
+
+// Compares core files with the WordPress.org checksums and saves the result for the Integrity tab.
+function tk_fim_core_scan(): array {
     global $wp_version;
     $locale = get_locale();
     $api_url = 'https://api.wordpress.org/core/checksums/1.0/?version=' . $wp_version . '&locale=' . $locale;
@@ -22,24 +32,14 @@ function tk_fim_scan_handler() {
     $response = wp_remote_get($api_url, array('sslverify' => true, 'timeout' => 15));
     
     if (is_wp_error($response) || wp_remote_retrieve_response_code($response) !== 200) {
-        wp_safe_redirect(add_query_arg(array(
-            'page' => 'tool-kits-monitoring',
-            'tk_fim_status' => 'fail',
-            'tk_fim_msg' => 'Failed to reach WordPress.org checksums API. ' . (is_wp_error($response) ? $response->get_error_message() : ''),
-        ), admin_url('admin.php')) . '#integrity');
-        exit;
+        return array('ok' => false, 'files' => array(), 'message' => 'Failed to reach WordPress.org checksums API. ' . (is_wp_error($response) ? $response->get_error_message() : ''));
     }
     
     $body = wp_remote_retrieve_body($response);
     $data = json_decode($body, true);
     
     if (empty($data['checksums']) || !is_array($data['checksums'])) {
-        wp_safe_redirect(add_query_arg(array(
-            'page' => 'tool-kits-monitoring',
-            'tk_fim_status' => 'fail',
-            'tk_fim_msg' => 'Invalid checksum data received.',
-        ), admin_url('admin.php')) . '#integrity');
-        exit;
+        return array('ok' => false, 'files' => array(), 'message' => 'Invalid checksum data received.');
     }
     
     $checksums = $data['checksums'];
@@ -68,12 +68,7 @@ function tk_fim_scan_handler() {
     tk_update_option('tk_fim_last_scan_result', $altered_files);
     tk_update_option('tk_fim_last_scan_time', time());
     
-    wp_safe_redirect(add_query_arg(array(
-        'page' => 'tool-kits-monitoring',
-        'tk_fim_status' => 'ok',
-        'tk_fim_msg' => 'File integrity scan completed. ' . count($altered_files) . ' integrity issues found.',
-    ), admin_url('admin.php')) . '#integrity');
-    exit;
+    return array('ok' => true, 'files' => $altered_files, 'message' => 'File integrity scan completed. ' . count($altered_files) . ' integrity issues found.');
 }
 
 function tk_fim_clear_handler() {
@@ -385,6 +380,11 @@ function tk_fim_plugins_settings_handler(): void {
 function tk_fim_plugins_accept_handler(): void {
     tk_require_admin_post('tk_fim_plugins_accept');
     tk_require_site_admin();
+    tk_fim_plugins_accept();
+    tk_fim_plugins_redirect('Current plugin files accepted as the new reference.');
+}
+
+function tk_fim_plugins_accept(): array {
     $report = get_option(TK_FIM_PLUGINS_REPORT_OPTION, array());
     $baselines = get_option(TK_FIM_PLUGINS_BASELINE_OPTION, array());
     $baselines = is_array($baselines) ? $baselines : array();
@@ -394,7 +394,6 @@ function tk_fim_plugins_accept_handler(): void {
         }
     }
     update_option(TK_FIM_PLUGINS_BASELINE_OPTION, $baselines, false);
-    tk_fim_plugins_run();
     delete_option(TK_FIM_PLUGINS_SIGNATURE_OPTION);
-    tk_fim_plugins_redirect('Current plugin files accepted as the new reference.');
+    return tk_fim_plugins_run();
 }

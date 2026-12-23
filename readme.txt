@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.9.15
+Stable tag: 2.9.16
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -14,6 +14,7 @@ Tool Kits is an admin toolkit plugin for:
 - Security: Hide Login, Captcha, Anti-spam Contact (CF7), login rate limiting, Login Log, and Hardening.
 - Vulnerability Scanner: check WordPress core, plugins, and themes against the free WPVulnerability.net CVE database, and review outdated or inactive components and security-sensitive configuration.
 - File Integrity Monitoring: check WordPress core against WordPress.org checksums, and scan plugin files daily against their WordPress.org release or a saved snapshot.
+- WP-CLI: `wp toolkits vuln-scan`, `wp toolkits fim-core` and `wp toolkits fim-plugins` for server cron jobs and CI.
 - Brute Force Protection: dedicated login protection workflow for rate limiting, progressive lockout, bad username blocking, origin guard, honey traps, and scanner traps.
 - Incident Response: investigation and malware removal tracking, post-incident blocklist removal, and post-incident search engine security cleanup.
 
@@ -85,6 +86,15 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.16 =
+Feature release: WP-CLI commands for the security scans. No settings change.
+
+- `wp toolkits vuln-scan` runs the Vulnerability Scanner. `--fail-on=<critical|high|medium|low|none>` (default high) sets which findings make the command exit with 1; `--no-refresh` skips refreshing update metadata and vulnerability data.
+- `wp toolkits fim-core` compares WordPress core files with the WordPress.org checksums.
+- `wp toolkits fim-plugins` runs the plugin file integrity scan. It lists only plugins with findings, or every plugin with `--all`; `--accept` makes the current files of plugins with findings the new reference.
+- All three accept `--format=table|json|csv|yaml`; json and yaml include full details such as advisory links and file lists, and print nothing else to standard output. They exit with 0 when nothing is found and 1 on findings or errors, so they can run from server cron jobs or CI. Results are saved and shown in wp-admin, as after a scan from there.
+- The commands need an active license; vuln-scan is not part of a local license, as in wp-admin.
 
 = 2.9.15 =
 Feature release: daily file integrity monitoring for plugins. On by default; turn it off under Tool Kits > Monitoring > Integrity.
