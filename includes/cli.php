@@ -211,4 +211,176 @@ class TK_CLI_Command {
     }
 }
 
+/**
+ * Restores access for an administrator who is locked out. Needs no license: every command only removes a restriction.
+ */
+class TK_CLI_Access_Command {
+
+    /**
+     * Shows the Tool Kits settings that can lock administrators out.
+     *
+     * ## EXAMPLES
+     *
+     *     wp toolkits access status
+     */
+    public function status($args, $assoc_args): void {
+        $owner_id = (int) tk_get_option('toolkits_owner_user_id', 1);
+        $owner = get_userdata($owner_id);
+        $allowlist = tk_toolkits_ip_allowlist();
+        $otp_roles = tk_get_option('otp_login_roles', array('administrator'));
+        $rows = array(
+            array('setting' => 'Hide Login', 'value' => tk_get_option('hide_login_enabled', 0) ? 'on: ' . tk_hide_login_custom_url() : 'off: ' . home_url('/wp-login.php')),
+            array('setting' => 'Tool Kits owner-only', 'value' => (int) tk_get_option('toolkits_owner_only_enabled', 0) === 1 ? 'on: ' . ($owner ? $owner->user_login . ' (#' . $owner_id . ')' : 'user #' . $owner_id . ' does not exist') : 'off'),
+            array('setting' => 'Tool Kits IP allowlist', 'value' => empty($allowlist) ? 'off' : implode(', ', $allowlist)),
+            array('setting' => 'Email OTP', 'value' => tk_otp_enabled() ? 'on for ' . implode(', ', (array) $otp_roles) : 'off'),
+            array('setting' => 'Blocked login IPs', 'value' => (string) count(tk_rate_limit_blocked_ips())),
+        );
+        WP_CLI\Utils\format_items('table', $rows, array('setting', 'value'));
+    }
+
+    /**
+     * Lifts login blocks and lockouts for IP addresses.
+     *
+     * Removes the IP from the blocked list and ends its lockout, failed-attempt count and scanner-trap count.
+     * The firewall IP blocklist is a setting and is not changed; a match is reported.
+     *
+     * ## OPTIONS
+     *
+     * <ip>...
+     * : One or more IP addresses, as seen by the site.
+     *
+     * ## EXAMPLES
+     *
+     *     wp toolkits access unblock-ip 203.0.113.7
+     *
+     * @subcommand unblock-ip
+     */
+    public function unblock_ip($args, $assoc_args): void {
+        $ips = array();
+        foreach ($args as $ip) {
+            $ip = trim((string) $ip);
+            if (!filter_var($ip, FILTER_VALIDATE_IP)) {
+                WP_CLI::error(sprintf('Not an IP address: %s', $ip));
+            }
+            $ips[] = $ip;
+            // Keys use the address as the site received it; IPv6 can be written in several ways.
+            $canonical = inet_ntop(inet_pton($ip));
+            if (is_string($canonical) && $canonical !== $ip) {
+                $ips[] = $canonical;
+            }
+        }
+        $was_blocked = array_intersect($ips, array_keys(tk_rate_limit_blocked_ips()));
+        tk_rate_limit_unblock_ips($ips);
+        foreach ($ips as $ip) {
+            foreach (array('tk_rl_', 'tk_rl_lock_', 'tk_rl_offense_', 'tk_404_scan_') as $prefix) {
+                delete_transient($prefix . md5($ip));
+            }
+        }
+        $firewall = tk_firewall_parse_lines((string) tk_get_option('firewall_ip_blocklist', ''));
+        foreach ($args as $ip) {
+            foreach ($firewall as $rule) {
+                if (tk_ip_in_ranges(trim((string) $ip), array($rule))) {
+                    WP_CLI::warning(sprintf('%s is still blocked by the firewall IP blocklist rule %s. Edit it under Tool Kits > Firewall.', $ip, $rule));
+                }
+            }
+        }
+        WP_CLI::success(sprintf('Lockouts cleared for %s%s.', implode(', ', $args), empty($was_blocked) ? '' : '; removed from the blocked list'));
+    }
+
+    /**
+     * Shows the login URL, or turns Hide Login off so wp-login.php works again.
+     *
+     * ## OPTIONS
+     *
+     * [--disable]
+     * : Turn Hide Login off.
+     *
+     * ## EXAMPLES
+     *
+     *     wp toolkits access hide-login
+     *     wp toolkits access hide-login --disable
+     *
+     * @subcommand hide-login
+     */
+    public function hide_login($args, $assoc_args): void {
+        if (!tk_get_option('hide_login_enabled', 0)) {
+            WP_CLI::log('Hide Login is off. Login URL: ' . home_url('/wp-login.php'));
+            return;
+        }
+        if (empty($assoc_args['disable'])) {
+            WP_CLI::log('Login URL: ' . tk_hide_login_custom_url());
+            return;
+        }
+        $slug = tk_hide_login_slug();
+        tk_update_option('hide_login_enabled', 0);
+        global $wp_rewrite;
+        if ($slug !== '' && isset($wp_rewrite->non_wp_rules)) {
+            unset($wp_rewrite->non_wp_rules["^{$slug}/?$"]);
+        }
+        if (!function_exists('save_mod_rewrite_rules') && is_file(ABSPATH . 'wp-admin/includes/misc.php')) {
+            require_once ABSPATH . 'wp-admin/includes/misc.php'; // lets the flush rewrite .htaccess
+        }
+        tk_hide_login_flush_rewrite(false);
+        WP_CLI::success('Hide Login is off. Login URL: ' . home_url('/wp-login.php') . '. Clear page/CDN caches if the login page is cached.');
+    }
+
+    /**
+     * Turns off Tool Kits owner-only mode and empties the Tool Kits IP allowlist.
+     *
+     * Administrators can then open Tool Kits again. The previous values are printed so they can be restored.
+     *
+     * ## EXAMPLES
+     *
+     *     wp toolkits access reset
+     */
+    public function reset($args, $assoc_args): void {
+        $owner_only = (int) tk_get_option('toolkits_owner_only_enabled', 0);
+        $allowlist = (string) tk_get_option('toolkits_ip_allowlist', '');
+        if ($owner_only !== 1 && trim($allowlist) === '') {
+            WP_CLI::success('Owner-only mode is off and the IP allowlist is empty; nothing to reset.');
+            return;
+        }
+        WP_CLI::log(sprintf('Previous: owner-only %s (owner user #%d); IP allowlist: %s', $owner_only === 1 ? 'on' : 'off', (int) tk_get_option('toolkits_owner_user_id', 1), trim($allowlist) === '' ? '(empty)' : preg_replace('/\s+/', ' ', trim($allowlist))));
+        tk_update_options(array('toolkits_owner_only_enabled' => 0, 'toolkits_ip_allowlist' => ''));
+        WP_CLI::success('Owner-only mode is off and the Tool Kits IP allowlist is empty.');
+    }
+
+    /**
+     * Removes a user's authenticator app (TOTP) and recovery codes and ends their OTP lockout.
+     *
+     * The user signs in with a password, then email OTP when it applies to their role.
+     *
+     * ## OPTIONS
+     *
+     * <user>
+     * : User ID, login or email.
+     *
+     * [--disable-email-otp]
+     * : Also turn email OTP off for the whole site, for a user who cannot receive the email.
+     *
+     * ## EXAMPLES
+     *
+     *     wp toolkits access reset-2fa admin
+     *     wp toolkits access reset-2fa 1 --disable-email-otp
+     *
+     * @subcommand reset-2fa
+     */
+    public function reset_2fa($args, $assoc_args): void {
+        $id = (string) ($args[0] ?? '');
+        $user = ctype_digit($id) ? get_user_by('id', (int) $id) : (get_user_by('login', $id) ?: get_user_by('email', $id));
+        if (!$user) {
+            WP_CLI::error(sprintf('User not found: %s', $id));
+        }
+        $had_app = !empty(tk_totp_config((int) $user->ID));
+        tk_totp_delete_user((int) $user->ID);
+        delete_transient(tk_otp_failure_key((int) $user->ID));
+        if (!empty($assoc_args['disable-email-otp'])) {
+            tk_update_option('otp_login_enabled', 0);
+            WP_CLI::log('Email OTP is off for the whole site. Turn it on again under Tool Kits > OTP Login.');
+        }
+        WP_CLI::success(sprintf('%s: %s; OTP lockout cleared.', $user->user_login, $had_app ? 'authenticator app and recovery codes removed' : 'no authenticator app was set up'));
+    }
+}
+
 WP_CLI::add_command('toolkits', 'TK_CLI_Command');
+WP_CLI::add_command('toolkits access', 'TK_CLI_Access_Command');

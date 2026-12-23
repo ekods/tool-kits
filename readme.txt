@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.9.16
+Stable tag: 2.9.17
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -14,7 +14,7 @@ Tool Kits is an admin toolkit plugin for:
 - Security: Hide Login, Captcha, Anti-spam Contact (CF7), login rate limiting, Login Log, and Hardening.
 - Vulnerability Scanner: check WordPress core, plugins, and themes against the free WPVulnerability.net CVE database, and review outdated or inactive components and security-sensitive configuration.
 - File Integrity Monitoring: check WordPress core against WordPress.org checksums, and scan plugin files daily against their WordPress.org release or a saved snapshot.
-- WP-CLI: `wp toolkits vuln-scan`, `wp toolkits fim-core` and `wp toolkits fim-plugins` for server cron jobs and CI.
+- WP-CLI: `wp toolkits vuln-scan`, `wp toolkits fim-core` and `wp toolkits fim-plugins` for server cron jobs and CI, and `wp toolkits access` to restore access for a locked-out administrator.
 - Brute Force Protection: dedicated login protection workflow for rate limiting, progressive lockout, bad username blocking, origin guard, honey traps, and scanner traps.
 - Incident Response: investigation and malware removal tracking, post-incident blocklist removal, and post-incident search engine security cleanup.
 
@@ -86,6 +86,16 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.17 =
+Feature release: WP-CLI commands to restore access for a locked-out administrator. No settings change.
+
+- `wp toolkits access status` shows the settings that can lock administrators out: Hide Login and the login URL, Tool Kits owner-only mode and IP allowlist, email OTP, and the number of blocked login IPs.
+- `wp toolkits access unblock-ip <ip>...` removes the IPs from the blocked list and ends their login lockout, failed-attempt count and scanner-trap count. IPv6 addresses are matched in any notation. A matching firewall IP blocklist rule is reported but not changed.
+- `wp toolkits access hide-login` shows the login URL; `--disable` turns Hide Login off so wp-login.php works again.
+- `wp toolkits access reset` turns off Tool Kits owner-only mode and empties the Tool Kits IP allowlist, and prints the previous values so they can be restored.
+- `wp toolkits access reset-2fa <user>` removes the user's authenticator app and recovery codes and ends their OTP lockout; `--disable-email-otp` also turns email OTP off for the site.
+- These commands work without an active license, because they only remove restrictions.
 
 = 2.9.16 =
 Feature release: WP-CLI commands for the security scans. No settings change.
