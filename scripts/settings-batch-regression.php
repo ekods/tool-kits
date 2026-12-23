@@ -37,7 +37,7 @@ function wp_safe_redirect($url) { throw new BatchRedirect($url); }
 function wp_redirect($url) { wp_safe_redirect($url); }
 function wp_die($message) { throw new RuntimeException($message); }
 $helpers = file_get_contents(dirname(__DIR__) . '/includes/helpers.php');
-foreach (array('tk_get_option', 'tk_request_options_cache', 'tk_get_options', 'tk_clear_request_options_cache', 'tk_options_cache_invalidate', 'tk_update_option', 'tk_update_options', 'tk_form_has_field') as $name) {
+foreach (array('tk_get_option', 'tk_request_options_cache', 'tk_request_options_generation', 'tk_get_options', 'tk_clear_request_options_cache', 'tk_options_cache_invalidate', 'tk_update_option', 'tk_update_options', 'tk_form_has_field') as $name) {
     preg_match('/^function &?' . $name . '\([^\n]*\).*?^\}/ms', $helpers, $match);
     eval($match[0]);
 }

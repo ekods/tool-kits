@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Tool Kits
  * Description: Admin toolkit: DB migrate/export, DB cleanup, and security modules (hide login, captcha, antispam contact, rate limit, login log, hardening).
- * Version: 2.9.11
+ * Version: 2.9.12
  * Requires at least: 5.8
  * Requires PHP: 7.4
  * GitHub Plugin URI: https://github.com/ekods/tool-kits
@@ -32,7 +32,7 @@ if (version_compare(PHP_VERSION, TK_MINIMUM_PHP, '<')) {
     return;
 }
 
-define('TK_VERSION', '2.9.11');
+define('TK_VERSION', '2.9.12');
 define('TK_PATH', plugin_dir_path(__FILE__));
 define('TK_URL', plugin_dir_url(__FILE__));
 define('TK_SLUG', 'tool-kits');
@@ -157,6 +157,15 @@ function tk_request_needs_admin_modules(): bool {
         || isset($_GET['rest_route'])
         || ($uri !== '' && strpos($uri, '/' . trim($rest_prefix, '/') . '/') !== false);
     return (bool) apply_filters('tk_load_admin_modules', $needs);
+}
+
+// These options are not autoloaded (or usually absent) and are read on every request; without an object cache each
+// read is its own query. WordPress 6.4+ loads them, and remembers the absent ones, with a single query.
+if (function_exists('wp_prime_option_caches')) {
+    wp_prime_option_caches(array(
+        'tk_options', 'tk_version', 'tk_security_events_schema_version', 'tk_login_log_schema_version',
+        'tk_runtime_suspended', '_transient_tk_killswitch_triggered', '_transient_timeout_tk_killswitch_triggered',
+    ));
 }
 
 $tk_load_admin_modules = tk_request_needs_admin_modules();

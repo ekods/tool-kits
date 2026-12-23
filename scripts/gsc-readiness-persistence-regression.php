@@ -35,7 +35,7 @@ class GSC_Response extends RuntimeException {
 function wp_send_json_success($data) { throw new GSC_Response(true, $data, 200); }
 function wp_send_json_error($data, $status = 400) { throw new GSC_Response(false, $data, $status); }
 $helpers = file_get_contents(dirname(__DIR__) . '/includes/helpers.php');
-foreach (array('tk_report_option_keys', 'tk_is_report_option', 'tk_report_option_name', 'tk_get_option', 'tk_get_options', 'tk_request_options_cache', 'tk_clear_request_options_cache', 'tk_update_option') as $name) {
+foreach (array('tk_report_option_keys', 'tk_is_report_option', 'tk_report_option_name', 'tk_get_option', 'tk_get_options', 'tk_request_options_cache', 'tk_request_options_generation', 'tk_clear_request_options_cache', 'tk_update_option') as $name) {
     if (!preg_match('/^function &?' . $name . '\([^\n]*\).*?^\}/ms', $helpers, $match)) throw new RuntimeException('Missing real helper: ' . $name);
     eval($match[0]);
 }

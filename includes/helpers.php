@@ -62,8 +62,16 @@ function tk_get_options() {
     return $cache[$blog_id];
 }
 
+/** Changes whenever the parsed tk_options are dropped, so results derived from them can be reused until then. */
+function &tk_request_options_generation() {
+    static $generation = 0;
+    return $generation;
+}
+
 function tk_clear_request_options_cache($option = 'tk_options') {
     if ($option === 'tk_options') {
+        $generation = &tk_request_options_generation();
+        $generation++;
         $cache = &tk_request_options_cache();
         $blog_id = function_exists('get_current_blog_id') ? get_current_blog_id() : 0;
         unset($cache[$blog_id]);
@@ -1776,7 +1784,9 @@ function tk_security_events_country_from_location(string $location): string {
 }
 
 function tk_security_events_record(array $event): void {
-    if (!tk_security_events_table_exists()) {
+    // The schema version is stored only once the table exists, and is read with the primed options: no SHOW TABLES
+    // on each event. A table dropped later fails the insert below, which clears the version so it is rebuilt.
+    if ((string) get_option('tk_security_events_schema_version', '') === '' && !tk_security_events_table_exists()) {
         tk_security_events_install_table();
     }
 
@@ -1790,7 +1800,7 @@ function tk_security_events_record(array $event): void {
         $country = tk_security_events_country_from_location($location);
     }
 
-    $wpdb->insert(tk_security_events_table(), array(
+    $inserted = $wpdb->insert(tk_security_events_table(), array(
         'time' => isset($event['time']) ? sanitize_text_field((string) $event['time']) : current_time('mysql', 1),
         'event_type' => sanitize_key((string) ($event['event_type'] ?? 'blocked')),
         'category' => sanitize_key((string) ($event['category'] ?? 'complex')),
@@ -1804,6 +1814,9 @@ function tk_security_events_record(array $event): void {
         'username' => substr(sanitize_text_field((string) ($event['username'] ?? '')), 0, 60),
         'user_id' => isset($event['user_id']) ? (int) $event['user_id'] : 0,
     ));
+    if ($inserted === false && !tk_security_events_table_exists()) {
+        delete_option('tk_security_events_schema_version');
+    }
 }
 
 function tk_security_events_schedule_maintenance(): void {
@@ -2179,6 +2192,12 @@ function tk_toolkits_refresh_license_for_request(): void {
         }
         tk_license_validate(true);
     } elseif ((string) tk_get_option('license_key', '') !== '') {
+        // The hourly tk_license_refresh event validates in the background. Validate here, a blocking request of up
+        // to 10 s, only while that event is missing or overdue, e.g. when WP-Cron does not run.
+        $next = wp_next_scheduled('tk_license_refresh');
+        if ($next && $next > time() - HOUR_IN_SECONDS) {
+            return;
+        }
         tk_license_validate();
     }
 }

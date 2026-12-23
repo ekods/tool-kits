@@ -103,23 +103,23 @@ function tk_page_cache_early_fingerprint(): string {
     )));
 }
 
-// wp_loaded entry point. A full sync reads wp-config.php, the drop-in and the config file, so public requests
-// reuse the last result until an input changes or the signed snapshot nears expiry; admin and cron always sync.
+// wp_loaded entry point. A full sync reads wp-config.php, the drop-in and the config file, so requests reuse the
+// last result until an input changes or the signed snapshot nears expiry. Admin and cron requests also re-check
+// the files every 10 minutes, which repairs a drop-in or wp-config.php changed outside Tool Kits.
 function tk_page_cache_early_sync_request(): void {
     $fingerprint = tk_page_cache_early_fingerprint();
-    if (!is_admin() && !wp_doing_cron()) {
-        $state = get_option('tk_page_cache_early_state', array());
-        if (is_array($state) && ($state['fp'] ?? '') === $fingerprint
-            && ((int) ($state['until'] ?? 0) === 0 || (int) $state['until'] > time() + 300)) {
-            $GLOBALS['tk_page_cache_early_notice'] = (string) ($state['notice'] ?? '');
-            return;
-        }
+    $state = get_option('tk_page_cache_early_state', array());
+    if (is_array($state) && ($state['fp'] ?? '') === $fingerprint
+        && ((int) ($state['until'] ?? 0) === 0 || (int) $state['until'] > time() + 300)
+        && (!(is_admin() || wp_doing_cron()) || time() - (int) ($state['checked'] ?? 0) < 10 * MINUTE_IN_SECONDS)) {
+        $GLOBALS['tk_page_cache_early_notice'] = (string) ($state['notice'] ?? '');
+        return;
     }
     tk_page_cache_early_sync();
     $path = tk_page_cache_early_config_path();
     $snapshot = is_file($path) ? include $path : array();
     $state = array('fp' => $fingerprint, 'until' => is_array($snapshot) ? (int) ($snapshot['valid_until'] ?? 0) : 0,
-        'notice' => (string) ($GLOBALS['tk_page_cache_early_notice'] ?? ''));
+        'notice' => (string) ($GLOBALS['tk_page_cache_early_notice'] ?? ''), 'checked' => time());
     if (get_option('tk_page_cache_early_state', array()) !== $state) {
         update_option('tk_page_cache_early_state', $state, true);
     }

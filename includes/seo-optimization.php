@@ -1032,7 +1032,8 @@ function tk_seo_normalize_path($path) {
     return untrailingslashit($path) === '' ? '/' : untrailingslashit($path);
 }
 
-function tk_seo_get_redirect_rules() {
+/** $with_stats: the front-end matcher passes false; hit counters are read only for display and when a rule matches. */
+function tk_seo_get_redirect_rules(bool $with_stats = true) {
     $raw = tk_get_option('seo_redirect_rules', array());
     if (!is_array($raw)) {
         return array();
@@ -1061,6 +1062,9 @@ function tk_seo_get_redirect_rules() {
             'last' => isset($item['last']) ? (int) $item['last'] : 0,
         );
     }
+    if (!$with_stats || empty($rules)) {
+        return $rules;
+    }
     // Hit counters live in their own option; they replace the legacy values stored with the rules.
     $stats = tk_seo_redirect_hit_stats();
     foreach ($rules as $index => $rule) {
@@ -1082,7 +1086,8 @@ function tk_seo_redirect_hit_stats(): array {
 function tk_seo_redirect_record_hit(array $rule): void {
     $stats = tk_seo_redirect_hit_stats();
     $key = md5((string) $rule['from']);
-    $stats[$key] = array('hits' => (int) ($rule['hits'] ?? 0) + 1, 'last' => time());
+    $hits = isset($stats[$key]) && is_array($stats[$key]) ? (int) ($stats[$key]['hits'] ?? 0) : (int) ($rule['hits'] ?? 0);
+    $stats[$key] = array('hits' => $hits + 1, 'last' => time());
     update_option('tk_audit_redirect_hits', $stats, false);
 }
 
@@ -1103,7 +1108,7 @@ function tk_seo_redirect_maybe_handle() {
         return;
     }
 
-    $rules = tk_seo_get_redirect_rules();
+    $rules = tk_seo_get_redirect_rules(false);
     if (empty($rules)) {
         return;
     }

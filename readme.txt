@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.9.11
+Stable tag: 2.9.12
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -84,6 +84,18 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.12 =
+Performance release. No settings change.
+
+- On WordPress 6.4 and later, the Tool Kits options read on every request (settings, version and schema markers, the suspension and recovery flags) load with one database query instead of about six on sites without an object cache.
+- The license check runs once per request instead of once per stylesheet, script, image and srcset entry. The result is reused only while the license settings, site address and request host stay the same, and never past the expiry of the signed license receipt.
+- Admin, AJAX and cron requests re-check the early page cache files (advanced-cache.php, its config and wp-config.php) at most every 10 minutes instead of on every request. Settings changes still apply immediately.
+- Security events no longer run SHOW TABLES on each recorded event once the table is installed. A table removed later is recreated after the next failed insert.
+- The redirect manager no longer reads its hit counters on every front-end request; they are read only when a redirect matches and on the admin screen.
+- Sites that never used the Redis object cache no longer check wp-content/object-cache.php on every request.
+- The server/CDN cache detection on the Dashboard and Cache screens is kept for 12 hours (30 minutes after a failed check) instead of 5 minutes. Use Cache → Refresh detection to re-check now.
+- Admin pages no longer wait on the license server while the hourly background license check runs on schedule. If WP-Cron is not running, admin pages still validate as before.
 
 = 2.9.11 =
 Security release. Update promptly.

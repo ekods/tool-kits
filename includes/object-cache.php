@@ -17,9 +17,10 @@ function tk_object_cache_init() {
 /** Before this flag existed, an installed Tool Kits drop-in represented the saved preference. */
 function tk_object_cache_remember_enabled(): bool {
     $enabled = tk_get_option('object_cache_enabled');
-    if ($enabled === null && tk_object_cache_dropin_state() === 'toolkits') {
-        tk_update_option('object_cache_enabled', 1);
-        return true;
+    if ($enabled === null) {
+        // Settle the preference once; leaving it unset checked wp-content/object-cache.php on every request.
+        $enabled = tk_object_cache_dropin_state() === 'toolkits' ? 1 : 0;
+        tk_update_option('object_cache_enabled', $enabled);
     }
     return (bool) $enabled;
 }

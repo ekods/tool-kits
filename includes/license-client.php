@@ -35,9 +35,28 @@ function tk_license_has_valid_signature(): bool {
 }
 
 function tk_license_features_enabled(): bool {
-    if ((string) tk_get_option('license_status', 'inactive') !== 'valid' || !tk_license_has_valid_signature()) { return false; }
-    // A cloned database must not become licensed by keeping the original home URL.
-    return TK_License_Receipt::matches_request_host(home_url('/'), $_SERVER['HTTP_HOST'] ?? null);
+    // Called per asset, image and srcset candidate. The answer is reused only while every input is unchanged
+    // (tk_options, site, home URL, request host) and only until the receipt or the license expires.
+    static $memo = array();
+    $home = home_url('/');
+    $host = $_SERVER['HTTP_HOST'] ?? null;
+    $key = tk_request_options_generation() . '|' . (function_exists('get_current_blog_id') ? get_current_blog_id() : 0) . '|' . $home . '|' . (is_string($host) ? $host : '');
+    if (isset($memo['key']) && $memo['key'] === $key && time() < $memo['until']) {
+        return $memo['value'];
+    }
+    $value = (string) tk_get_option('license_status', 'inactive') === 'valid' && tk_license_has_valid_signature()
+        // A cloned database must not become licensed by keeping the original home URL.
+        && TK_License_Receipt::matches_request_host($home, $host);
+    $until = PHP_INT_MAX;
+    if ($value) {
+        $claims = tk_license_verified_claims();
+        $until = is_array($claims) ? (int) $claims['expires_at'] : 0;
+        if (is_array($claims) && $claims['license_expires_at'] > 0) {
+            $until = min($until, (int) $claims['license_expires_at']);
+        }
+    }
+    $memo = array('key' => $key, 'until' => $until, 'value' => $value);
+    return $value;
 }
 
 function tk_license_is_valid(): bool { return tk_license_features_enabled(); }

@@ -157,7 +157,9 @@ function tk_server_cache_status(bool $force = false): array {
         'headers' => $headers,
     );
 
-    set_transient('tk_server_cache_status', $status, 5 * MINUTE_IN_SECONDS);
+    // The check is a blocking request (up to 4 s) made while an admin page renders. Server and CDN cache layers
+    // rarely change; Cache → Refresh detection re-checks on demand.
+    set_transient('tk_server_cache_status', $status, is_wp_error($response) ? 30 * MINUTE_IN_SECONDS : 12 * HOUR_IN_SECONDS);
     return $status;
 }
 
