@@ -697,6 +697,9 @@ define('WP_AUTO_UPDATE_CORE', 'minor');
             <!-- Panel: Integrity -->
             <div class="tk-card tk-tab-panel" data-panel-id="integrity">
                 <h2><?php _e('File Integrity Monitoring (FIM)', 'tool-kits'); ?></h2>
+                <?php if (isset($_GET['tk_fim_msg'])) : ?>
+                    <?php tk_notice(esc_html(sanitize_text_field(wp_unslash($_GET['tk_fim_msg']))), (isset($_GET['tk_fim_status']) && $_GET['tk_fim_status'] === 'fail') ? 'error' : 'success'); ?>
+                <?php endif; ?>
                 <p><?php _e('Compare local WordPress core files against official WordPress.org checksums.', 'tool-kits'); ?></p>
                 
                 <div style="display:flex; gap:10px; margin-bottom:20px;">
@@ -726,6 +729,79 @@ define('WP_AUTO_UPDATE_CORE', 'minor');
                                 </ul>
                             </div>
                         <?php endif; ?>
+                    </div>
+                <?php endif; ?>
+
+                <?php
+                $fim_plugins_report = get_option(TK_FIM_PLUGINS_REPORT_OPTION, array());
+                $fim_plugins_rows = is_array($fim_plugins_report) && isset($fim_plugins_report['plugins']) && is_array($fim_plugins_report['plugins']) ? $fim_plugins_report['plugins'] : array();
+                $fim_plugins_next = wp_next_scheduled('tk_fim_plugins_cron');
+                $fim_mode_labels = array(
+                    'official' => __('WordPress.org release', 'tool-kits'),
+                    'local' => __('Saved snapshot', 'tool-kits'),
+                    'new' => __('Snapshot created', 'tool-kits'),
+                    'unchecked' => __('Not checked yet', 'tool-kits'),
+                );
+                ?>
+                <h3 style="margin-top:28px;"><?php _e('Plugin Files', 'tool-kits'); ?></h3>
+                <p><?php _e('Plugins from WordPress.org are compared with the checksums of their release. Other plugins are compared with a snapshot of their code files taken on their first scan. Changed, added and missing code files are reported; updates through WordPress are picked up automatically. A daily scan emails the Alert Email once per new set of changes.', 'tool-kits'); ?></p>
+
+                <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-bottom:20px;">
+                    <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="display:flex; gap:10px; align-items:center;">
+                        <?php tk_nonce_field('tk_fim_plugins_settings'); ?>
+                        <input type="hidden" name="action" value="tk_fim_plugins_settings">
+                        <label><input type="checkbox" name="fim_plugins_enabled" value="1" <?php checked((int) tk_get_option('fim_plugins_enabled', 1), 1); ?>> <?php _e('Scan plugin files daily', 'tool-kits'); ?></label>
+                        <button class="button"><?php _e('Save', 'tool-kits'); ?></button>
+                    </form>
+                    <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                        <?php tk_nonce_field('tk_fim_plugins_scan'); ?>
+                        <input type="hidden" name="action" value="tk_fim_plugins_scan">
+                        <button class="button button-primary"><?php _e('Scan Plugin Files Now', 'tool-kits'); ?></button>
+                    </form>
+                    <?php if (!empty($fim_plugins_report['issues'])) : ?>
+                        <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" onsubmit="return confirm('<?php echo esc_js(__('Accept the current files of every plugin with findings as the new reference? Only do this after reviewing the changes.', 'tool-kits')); ?>');">
+                            <?php tk_nonce_field('tk_fim_plugins_accept'); ?>
+                            <input type="hidden" name="action" value="tk_fim_plugins_accept">
+                            <button class="button"><?php _e('Accept Current Files', 'tool-kits'); ?></button>
+                        </form>
+                    <?php endif; ?>
+                </div>
+                <?php if (!tk_get_option('monitoring_alert_email', '')) : ?>
+                    <p class="description"><?php _e('No Alert Email is set, so the daily scan only updates this report.', 'tool-kits'); ?></p>
+                <?php endif; ?>
+
+                <?php if (!empty($fim_plugins_rows)) : ?>
+                    <p><strong><?php _e('Last Scan:', 'tool-kits'); ?></strong> <?php echo esc_html(date_i18n('Y-m-d H:i:s', (int) $fim_plugins_report['time'])); ?>
+                        <?php if ($fim_plugins_next) : ?> &middot; <strong><?php _e('Next:', 'tool-kits'); ?></strong> <?php echo esc_html(date_i18n('Y-m-d H:i:s', (int) $fim_plugins_next)); ?><?php endif; ?></p>
+                    <div class="tk-table-scroll">
+                        <table class="widefat striped">
+                            <thead><tr><th><?php _e('Plugin', 'tool-kits'); ?></th><th><?php _e('Compared with', 'tool-kits'); ?></th><th><?php _e('Findings', 'tool-kits'); ?></th></tr></thead>
+                            <tbody>
+                            <?php foreach ($fim_plugins_rows as $fim_row) : ?>
+                                <tr>
+                                    <td><strong><?php echo esc_html((string) $fim_row['name']); ?></strong> <code><?php echo esc_html((string) $fim_row['version']); ?></code></td>
+                                    <td><?php echo esc_html($fim_mode_labels[$fim_row['mode']] ?? (string) $fim_row['mode']); ?></td>
+                                    <td>
+                                        <?php if (!empty($fim_row['note'])) : ?><p><?php echo esc_html((string) $fim_row['note']); ?></p><?php endif; ?>
+                                        <?php
+                                        $fim_any = false;
+                                        foreach (array('changed' => __('Changed', 'tool-kits'), 'added' => __('Added', 'tool-kits'), 'missing' => __('Missing', 'tool-kits')) as $fim_kind => $fim_label) :
+                                            if (empty($fim_row[$fim_kind])) { continue; }
+                                            $fim_any = true;
+                                            $fim_more = (int) ($fim_row[$fim_kind . '_count'] ?? 0) - count($fim_row[$fim_kind]);
+                                        ?>
+                                            <p style="margin:0 0 6px;"><span class="tk-badge tk-warn"><?php echo esc_html($fim_label); ?></span>
+                                            <?php foreach ($fim_row[$fim_kind] as $fim_file) : ?><br><code><?php echo esc_html((string) $fim_file); ?></code><?php endforeach; ?>
+                                            <?php if ($fim_more > 0) : ?><br><?php echo esc_html(sprintf(__('... and %d more', 'tool-kits'), $fim_more)); ?><?php endif; ?></p>
+                                        <?php endforeach; ?>
+                                        <?php if (!$fim_any && empty($fim_row['note'])) : ?>
+                                            <?php echo $fim_row['mode'] === 'unchecked' ? esc_html__('Could not reach WordPress.org; the next scan retries.', 'tool-kits') : '<span class="tk-badge tk-on">' . esc_html__('OK', 'tool-kits') . '</span>'; ?>
+                                        <?php endif; ?>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                            </tbody>
+                        </table>
                     </div>
                 <?php endif; ?>
             </div>

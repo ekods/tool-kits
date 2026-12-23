@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.9.14
+Stable tag: 2.9.15
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -13,6 +13,7 @@ Tool Kits is an admin toolkit plugin for:
 - DB Cleanup: Clean revisions, trash, spam, transients, safely unused ACF data, and optimize tables.
 - Security: Hide Login, Captcha, Anti-spam Contact (CF7), login rate limiting, Login Log, and Hardening.
 - Vulnerability Scanner: check WordPress core, plugins, and themes against the free WPVulnerability.net CVE database, and review outdated or inactive components and security-sensitive configuration.
+- File Integrity Monitoring: check WordPress core against WordPress.org checksums, and scan plugin files daily against their WordPress.org release or a saved snapshot.
 - Brute Force Protection: dedicated login protection workflow for rate limiting, progressive lockout, bad username blocking, origin guard, honey traps, and scanner traps.
 - Incident Response: investigation and malware removal tracking, post-incident blocklist removal, and post-incident search engine security cleanup.
 
@@ -84,6 +85,16 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.15 =
+Feature release: daily file integrity monitoring for plugins. On by default; turn it off under Tool Kits > Monitoring > Integrity.
+
+- A plugin from WordPress.org is compared with the checksums of its release, so a file that was already modified before the first scan is found too. Any other plugin, such as a premium or custom one, is compared with a snapshot of its code files taken on its first scan. A custom plugin that shares a folder name with a WordPress.org plugin is recognized and gets a snapshot instead.
+- Reported per plugin: changed files, added code files (PHP, JavaScript, HTML, .ico, .htaccess, .user.ini) and missing files. Data files a plugin writes into its own folder are not reported.
+- A daily scan emails the Monitoring Alert Email once per new set of findings. Scan Plugin Files Now runs it on demand. Accept Current Files, for site administrators, makes the current files the new reference after a review.
+- Updates through WordPress, including automatic updates, are checked against the new release or snapshot without an alert. A version change made outside the WordPress updater, for example over FTP, is reported.
+- External service: the scan downloads release checksums from downloads.wordpress.org once per plugin version, sending the plugin's folder name and version. A plugin it could not check yet is shown as not checked, and the next scan retries.
+- Tool Kits' own files stay covered by tamper detection. The File Integrity scan result message is now shown on the Integrity tab.
 
 = 2.9.14 =
 Feature release: the Vulnerability Scanner now checks known vulnerabilities (CVE). No settings change.

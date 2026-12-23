@@ -987,6 +987,7 @@ function tk_option_init_defaults() {
         'monitoring_noncore_known' => array(),
         'monitoring_tamper_enabled' => 1,
         'monitoring_tamper_hashes' => array(),
+        'fim_plugins_enabled' => 1,
         'heartbeat_enabled' => 0,
         'heartbeat_interval' => 86400,
         'heartbeat_collector_url' => '',
