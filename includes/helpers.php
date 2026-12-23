@@ -1458,7 +1458,7 @@ function tk_toolkits_hardening_admin_bypass(): bool {
 }
 
 function tk_is_admin_user() {
-    return tk_toolkits_hardening_admin_bypass() || tk_toolkits_can_manage();
+    return tk_toolkits_can_manage();
 }
 
 function tk_nonce_field($action) {
@@ -1477,6 +1477,14 @@ function tk_check_nonce($action) {
     }
     if ($nonce === '' || !wp_verify_nonce($nonce, $action)) {
         wp_die(__('Security check failed.', 'tool-kits'));
+    }
+}
+
+// For actions that can grant administrator access (raw SQL, settings import, roles, user IDs):
+// roles allowed into Tool Kits without manage_options must not reach them.
+function tk_require_site_admin(): void {
+    if (!current_user_can('manage_options')) {
+        wp_die('Forbidden', '', array('response' => 403));
     }
 }
 
@@ -2048,9 +2056,6 @@ function tk_toolkits_grant_manage_cap(array $allcaps, array $caps, array $args, 
 add_filter('user_has_cap', 'tk_toolkits_grant_manage_cap', 10, 4);
 
 function tk_toolkits_can_manage(): bool {
-    if (tk_toolkits_hardening_admin_bypass()) {
-        return true;
-    }
     if (!is_user_logged_in()) {
         return false;
     }
@@ -2415,9 +2420,6 @@ function tk_user_agent() {
 
 function tk_toolkits_access_denied_page(): void {
     if (!is_admin()) {
-        return;
-    }
-    if (tk_toolkits_hardening_admin_bypass()) {
         return;
     }
     $page = isset($_GET['page']) ? sanitize_key($_GET['page']) : '';

@@ -213,6 +213,10 @@ function tk_hardening_remove_fingerprint_headers(): void {
 }
 
 function tk_disable_user_enum($endpoints) {
+    // The block editor's author selector reads /wp/v2/users; only visitors and accounts that cannot write lose it.
+    if (current_user_can('edit_posts')) {
+        return $endpoints;
+    }
     unset($endpoints['/wp/v2/users']);
     unset($endpoints['/wp/v2/users/(?P<id>[\d]+)']);
     return $endpoints;
@@ -1145,7 +1149,8 @@ function tk_hardening_http_auth(): void {
     if (defined('WP_CLI') && WP_CLI) {
         return;
     }
-    if (function_exists('tk_toolkits_hardening_admin_bypass') && tk_toolkits_hardening_admin_bypass()) {
+    // Recovery path to the Hardening page, limited to users who pass the owner and IP allowlist checks.
+    if (function_exists('tk_toolkits_hardening_admin_bypass') && tk_toolkits_hardening_admin_bypass() && tk_toolkits_can_manage()) {
         return;
     }
     if (function_exists('wp_doing_cron') && wp_doing_cron()) {
@@ -2186,7 +2191,8 @@ function tk_hardening_waf(): void {
 
     $payload = $request_uri . "\n" . $query;
     if (!empty($_POST)) {
-        $payload .= "\n" . wp_json_encode($_POST);
+        // Unescaped slashes: the default encoding writes "/" as "\/", so ../ and /etc/passwd never matched in POST bodies.
+        $payload .= "\n" . wp_json_encode(wp_unslash($_POST), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 
     $payload = strtolower($payload);
@@ -2230,13 +2236,39 @@ function tk_hardening_waf(): void {
     do_action('tk_hardening_waf_checked', $method, $request_uri);
 }
 
-function tk_hardening_waf_log_to_file(string $method, string $request_uri, string $pattern): void {
+/**
+ * The log records request URIs, which can carry the private login slug or tokens. The folder denies web access on
+ * Apache/LiteSpeed, and the file name is derived from the site's salt so it cannot be guessed where .htaccess is ignored.
+ */
+function tk_hardening_waf_log_dir(): string {
     $upload = wp_upload_dir();
     $dir = trailingslashit($upload['basedir']) . 'tool-kits-logs/';
     if (!file_exists($dir)) {
         wp_mkdir_p($dir);
     }
-    $path = $dir . 'waf.log';
+    if (!file_exists($dir . '.htaccess')) {
+        @file_put_contents($dir . '.htaccess', "Require all denied\n<IfModule !mod_authz_core.c>\nDeny from all\n</IfModule>\n");
+    }
+    if (!file_exists($dir . 'index.php')) {
+        @file_put_contents($dir . 'index.php', "<?php\n// Silence is golden.\n");
+    }
+    // Move logs written under the old, guessable name (waf.log, waf.log.1, waf.log.2.gz, ...).
+    $new = tk_hardening_waf_log_name();
+    foreach ((array) glob($dir . 'waf.log*') as $old) {
+        if (is_string($old) && is_file($old)) {
+            @rename($old, $dir . $new . substr(basename($old), strlen('waf.log')));
+        }
+    }
+    return $dir;
+}
+
+function tk_hardening_waf_log_name(): string {
+    return 'waf-' . substr(hash_hmac('sha256', 'tk-waf-log', wp_salt('auth')), 0, 16) . '.log';
+}
+
+function tk_hardening_waf_log_to_file(string $method, string $request_uri, string $pattern): void {
+    $dir = tk_hardening_waf_log_dir();
+    $path = $dir . tk_hardening_waf_log_name();
     $max_kb = (int) tk_get_option('hardening_waf_log_max_kb', 1024);
     if ($max_kb <= 0) {
         $max_kb = 1024;
@@ -2255,8 +2287,8 @@ function tk_hardening_waf_log_to_file(string $method, string $request_uri, strin
         $size = @filesize($path);
         if ($size !== false && $size > $max_bytes) {
             for ($i = $max_files - 1; $i >= 1; $i--) {
-                $from = $dir . 'waf.log.' . $i;
-                $to = $dir . 'waf.log.' . ($i + 1);
+                $from = $path . '.' . $i;
+                $to = $path . '.' . ($i + 1);
                 $from_gz = $from . '.gz';
                 $to_gz = $to . '.gz';
                 if (file_exists($from)) {
@@ -2266,7 +2298,7 @@ function tk_hardening_waf_log_to_file(string $method, string $request_uri, strin
                     @rename($from_gz, $to_gz);
                 }
             }
-            $rotated = $dir . 'waf.log.1';
+            $rotated = $path . '.1';
             @rename($path, $rotated);
             if ($compress && file_exists($rotated)) {
                 $rotated_size = @filesize($rotated);
@@ -2314,7 +2346,7 @@ function tk_hardening_waf_cleanup_logs(string $dir): void {
         return;
     }
     $cutoff = time() - ($keep_days * DAY_IN_SECONDS);
-    $files = glob(trailingslashit($dir) . 'waf.log*');
+    $files = glob(trailingslashit($dir) . 'waf*.log*');
     if (!is_array($files)) {
         return;
     }

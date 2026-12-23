@@ -1704,6 +1704,9 @@ function tk_toolkits_access_save() {
         tk_update_option('license_message', '');
         tk_update_option('license_last_checked', 0);
     }
+    if (in_array($tab, array('access', 'owner'), true)) {
+        tk_require_site_admin();
+    }
     if ($tab === 'access') {
         // The collector fields live on the License Status form; only touch them when posted.
         if (isset($_POST['heartbeat_collector_url'])) {

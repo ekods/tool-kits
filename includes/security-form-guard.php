@@ -27,10 +27,16 @@ function tk_form_guard_request_uri(): string {
 
 /** REST route of the current request ("/wp/v2/posts/1"), or '' when it is not a REST request. */
 function tk_form_guard_rest_route(): string {
-    if (isset($_GET['rest_route'])) {
-        return '/' . ltrim((string) wp_unslash($_GET['rest_route']), '/');
-    }
     $path = (string) wp_parse_url(tk_form_guard_request_uri(), PHP_URL_PATH);
+    // WordPress serves ?rest_route= only from the front controller; on wp-login.php, wp-comments-post.php
+    // or a page URL it is just a query argument and must not exempt the POST.
+    if (isset($_GET['rest_route']) && is_string($_GET['rest_route'])) {
+        $home = rtrim((string) wp_parse_url(home_url('/'), PHP_URL_PATH), '/');
+        if (in_array(rtrim($path, '/'), array($home, $home . '/index.php'), true)) {
+            return '/' . ltrim((string) wp_unslash($_GET['rest_route']), '/');
+        }
+        return '';
+    }
     $prefix = '/' . trim(function_exists('rest_get_url_prefix') ? rest_get_url_prefix() : 'wp-json', '/') . '/';
     $pos = strpos($path, $prefix);
     return $pos === false ? '' : '/' . ltrim(substr($path, $pos + strlen($prefix)), '/');
@@ -90,7 +96,7 @@ function tk_form_guard_is_public_post(): bool {
     // Logged-in REST writes (block editor autosave/save) and the WooCommerce Store API (cart/checkout)
     // are application traffic, not public form posts. Anonymous REST posts stay guarded.
     $rest_route = tk_form_guard_rest_route();
-    if ($rest_route !== '' && (is_user_logged_in() || strpos($rest_route, '/wc/store/') === 0)) {
+    if ($rest_route !== '' && (is_user_logged_in() || (strpos($rest_route, '/wc/store/') === 0 && class_exists('WooCommerce')))) {
         return false;
     }
 

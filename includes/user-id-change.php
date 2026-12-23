@@ -85,6 +85,7 @@ function tk_user_id_change_save() {
         wp_die('Forbidden');
     }
     tk_check_nonce('tk_user_id_change');
+    tk_require_site_admin();
 
     $user_id = isset($_POST['user_id']) ? (int) $_POST['user_id'] : 0;
     $new_id = isset($_POST['new_user_id']) ? (int) $_POST['new_user_id'] : 0;
@@ -98,6 +99,11 @@ function tk_user_id_change_save() {
     }
     if (get_user_by('id', $new_id)) {
         tk_user_id_change_redirect('fail', 'New ID already exists.');
+    }
+    // The authenticator secret is encrypted with a key derived from the user ID; after a change it could not be read
+    // and the user would silently fall back to email OTP.
+    if (function_exists('tk_totp_config') && !empty(tk_totp_config($user_id))) {
+        tk_user_id_change_redirect('fail', 'This user has an authenticator app enrolled. Ask the user to select "Return to email OTP" under Users → Authenticator app, change the ID, then enroll again.');
     }
 
     global $wpdb;

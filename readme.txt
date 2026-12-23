@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.9.10
+Stable tag: 2.9.11
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -84,6 +84,23 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.11 =
+Security release. Update promptly.
+
+- Owner-only mode and the Tool Kits IP allowlist could be bypassed by any administrator who added page=tool-kits-guard or action=tk_hardening_save to a request. The bypass is removed. The Firewall, Incident Response, Malware Scanner, Vulnerability Scanner and Content Spam Scanner pages and actions now also apply owner-only mode and the IP allowlist. Administrators other than the owner can no longer open the Hardening page; an owner who is locked out recovers by deactivating the plugin over FTP.
+- Roles allowed into Tool Kits without the manage_options capability can no longer use Database Tools (export, import, find and replace, prefix change), settings import, Role Management, Change User ID, or the Access and Owner tabs. Each of these could grant administrator access.
+- Settings import no longer changes the owner, owner-only mode, allowed roles, IP allowlist or lock setting of the site it is imported into.
+- Content Spam Guard: on its first hourly check it no longer re-judges older published posts, only new posts and those changed in the last day. Holding a post from the hourly check no longer strips iframes, scripts and other embeds from its content. Posts with author 0 created by WP-CLI or cron are no longer treated as posts by a missing account.
+- Password-protected posts work again with Hide Login on. Their password form posts to wp-login.php?action=postpass, which was blocked and locked the visitor's IP through the login honey trap.
+- Form Guard: the ?rest_route= exemption now applies only on the site's front controller, and the WooCommerce Store API exemption only when WooCommerce is active. Adding ?rest_route=/wc/store/ to a comment, login or page POST no longer skips the form checks.
+- OTP: an atomic per-user limit caps code guesses at the configured number of attempts per five minutes, including requests sent in parallel.
+- WAF: patterns containing "/" (such as ../ and /etc/passwd) now also match POST bodies. Forms whose fields contain such text are blocked when the WAF inspects POST; add their path to the WAF allow list if needed.
+- The WAF log in uploads/tool-kits-logs/ denies web access and uses a file name derived from the site's salts. Existing waf.log files are renamed on the next logged event.
+- Change User ID refuses a user with an authenticator app enrolled, whose secret is tied to the ID. The user returns to email OTP first and enrolls again after the change.
+- Contact Form 7 submissions store the IP from Tool Kits' trusted-proxy check instead of reading CF-Connecting-IP or X-Forwarded-For directly.
+- With "Disable REST user enumeration" on, users who can write posts keep /wp/v2/users, so the block editor's author selector works for editors and authors.
+- Organization schema no longer falls back to the WordPress admin email, and drops a themes email equal to it.
 
 = 2.9.10 =
 - Firewall Summary widget: the Blocklist column no longer adds the number of active blocklist entries (blocked IPs, CIDR rules and rate-limited IPs) to every row. That size was counted as attacks in Today, Week and Month alike, which inflated the totals. The columns now count only blocked requests, and the number of active blocklist entries is shown separately under the title.

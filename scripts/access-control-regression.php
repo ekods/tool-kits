@@ -59,6 +59,13 @@ check(!granted(1, array('administrator')) && !can_manage(1, array('administrator
 access_settings(array('toolkits_owner_only_enabled' => 1));
 check(can_manage(1, array('administrator')) && !can_manage(7, array('administrator')), 'Without a stored owner, user 1 must be the owner');
 
+// The Hardening page name or save action in the URL must not open Tool Kits to other administrators.
+access_settings(array('toolkits_owner_only_enabled' => 1, 'toolkits_owner_user_id' => 7));
+foreach (array(array('page' => 'tool-kits-guard'), array('page' => 'tkg'), array('action' => 'tk_hardening_save')) as $bypass_get) {
+    as_user(1, array('administrator'), '203.0.113.9', $bypass_get);
+    check(!tk_toolkits_can_manage() && !tk_is_admin_user(), 'Owner-only mode must hold with ' . http_build_query($bypass_get) . ' in the request');
+}
+
 // 3. IP allowlist (applies to everyone, the owner included).
 access_settings(array('toolkits_ip_allowlist' => "198.51.100.7\n2001:db8::1\nnot-an-ip"));
 check(can_manage(1, array('administrator'), '198.51.100.7') && granted(1, array('administrator'), '198.51.100.7'), 'An administrator on an allowed IP must manage Tool Kits');

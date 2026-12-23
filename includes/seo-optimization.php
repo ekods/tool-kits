@@ -613,7 +613,11 @@ function tk_seo_organization_data(): array {
     )));
 
     $telephone = array_filter(array_map('trim', explode(',', (string) tk_seo_theme_option('themes_telephone', ''))));
-    $email = sanitize_email((string) tk_seo_theme_option('themes_email', get_option('admin_email')));
+    // The WordPress notification address is private, not a public sales contact.
+    $email = sanitize_email((string) tk_seo_theme_option('themes_email', ''));
+    if ($email !== '' && strcasecmp($email, (string) get_option('admin_email')) === 0) {
+        $email = '';
+    }
     $address = trim(wp_strip_all_tags((string) tk_seo_theme_option('themes_address', '')));
     $expertise = tk_seo_option_lines('themes_expertise', 20);
     $service_name = trim(wp_strip_all_tags((string) (!empty($global['service_name']['value']) ? $global['service_name']['value'] : tk_seo_theme_option('themes_service_name', get_bloginfo('name')))));

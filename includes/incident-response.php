@@ -74,7 +74,7 @@ function tk_incident_get_tasks(): array {
 }
 
 function tk_incident_save_handler(): void {
-    if (!current_user_can('manage_options')) {
+    if (!current_user_can('manage_options') || !tk_toolkits_can_manage()) {
         wp_die(esc_html__('Forbidden', 'tool-kits'), '', array('response' => 403));
     }
     tk_check_nonce('tk_incident_save');
@@ -107,7 +107,7 @@ function tk_incident_save_handler(): void {
 }
 
 function tk_incident_snapshot_handler(): void {
-    if (!current_user_can('manage_options')) {
+    if (!current_user_can('manage_options') || !tk_toolkits_can_manage()) {
         wp_die(esc_html__('Forbidden', 'tool-kits'), '', array('response' => 403));
     }
     tk_check_nonce('tk_incident_snapshot');
@@ -183,7 +183,7 @@ function tk_incident_external_links(): array {
 }
 
 function tk_incident_export_handler(): void {
-    if (!current_user_can('manage_options')) {
+    if (!current_user_can('manage_options') || !tk_toolkits_can_manage()) {
         wp_die(esc_html__('Forbidden', 'tool-kits'), '', array('response' => 403));
     }
     tk_check_nonce('tk_incident_export');
@@ -254,7 +254,7 @@ function tk_incident_render_task_group(string $group, string $title, array $item
 }
 
 function tk_incident_response_render_page(): void {
-    if (!current_user_can('manage_options')) {
+    if (!current_user_can('manage_options') || !tk_toolkits_can_manage()) {
         return;
     }
 

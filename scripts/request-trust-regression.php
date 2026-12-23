@@ -14,6 +14,7 @@ function tk_update_option($name, $value) { $GLOBALS['options'][$name] = $value; 
 function wp_unslash($value) { return is_string($value) ? stripslashes($value) : (is_array($value) ? array_map('wp_unslash', $value) : $value); }
 function wp_parse_url($url, $component = -1) { return parse_url($url, $component); }
 function rest_get_url_prefix() { return 'wp-json'; }
+function home_url($path = '') { return 'https://example.test' . $path; }
 function is_admin() { return false; }
 function wp_doing_ajax() { return false; }
 function is_user_logged_in() { return $GLOBALS['logged_in']; }
@@ -73,7 +74,15 @@ check(!tk_form_guard_is_public_post(), 'logged-in block editor REST saves skip t
 $logged_in = false;
 check(tk_form_guard_is_public_post(), 'anonymous REST posts stay guarded');
 $_SERVER['REQUEST_URI'] = '/wp-json/wc/store/v1/cart/add-item';
+check(tk_form_guard_is_public_post(), 'Store API paths stay guarded when WooCommerce is not active');
+if (!class_exists('WooCommerce')) { eval('class WooCommerce {}'); } // declared here, not hoisted to the top of the file
 check(!tk_form_guard_is_public_post(), 'WooCommerce Store API cart requests skip the public form rate limit');
+foreach (array('/wp-comments-post.php', '/wp-login.php', '/contact/') as $forged_path) {
+    $_SERVER['REQUEST_URI'] = $forged_path . '?rest_route=%2Fwc%2Fstore%2Fx';
+    $_GET = array('rest_route' => '/wc/store/x');
+    check(tk_form_guard_is_public_post(), 'rest_route on ' . $forged_path . ' does not exempt the POST');
+}
+$_GET = array();
 $_SERVER['REQUEST_URI'] = '/?rest_route=%2Fwc%2Fstore%2Fv1%2Fcheckout';
 $_GET = array('rest_route' => '/wc/store/v1/checkout');
 check(!tk_form_guard_is_public_post(), 'Store API via rest_route skips the public form rate limit');

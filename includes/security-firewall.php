@@ -163,7 +163,7 @@ function tk_firewall_enforce_request_rules(): void {
 }
 
 function tk_firewall_save(): void {
-    if (!current_user_can('manage_options')) {
+    if (!current_user_can('manage_options') || !tk_toolkits_can_manage()) {
         wp_die(esc_html__('Forbidden', 'tool-kits'), '', array('response' => 403));
     }
     tk_check_nonce('tk_firewall_save');
@@ -212,7 +212,7 @@ function tk_firewall_save(): void {
 }
 
 function tk_firewall_clear_log(): void {
-    if (!current_user_can('manage_options')) {
+    if (!current_user_can('manage_options') || !tk_toolkits_can_manage()) {
         wp_die(esc_html__('Forbidden', 'tool-kits'), '', array('response' => 403));
     }
     tk_check_nonce('tk_firewall_clear_log');
@@ -222,7 +222,7 @@ function tk_firewall_clear_log(): void {
 }
 
 function tk_firewall_render_page(): void {
-    if (!current_user_can('manage_options')) {
+    if (!current_user_can('manage_options') || !tk_toolkits_can_manage()) {
         return;
     }
     $events = tk_firewall_event_log();

@@ -46,6 +46,7 @@ function sanitize_text_field($value) { return trim(strip_tags((string) $value));
 function sanitize_textarea_field($value) { return trim(strip_tags((string) $value)); }
 function wp_check_invalid_utf8($value) { return $value; }
 function wp_strip_all_tags($value) { return strip_tags($value); }
+function tk_get_ip() { return $_SERVER['REMOTE_ADDR'] ?? ''; }
 function esc_url_raw($value) { return $value; }
 function wp_json_encode($value) { return json_encode($value); }
 function absint($value) { return abs((int) $value); }

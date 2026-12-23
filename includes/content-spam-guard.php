@@ -144,7 +144,20 @@ function tk_content_spam_external_link_count(string $content): int {
 }
 
 function tk_content_spam_analyze_post($post): array {
-    return tk_content_spam_analyze((string) $post->post_title, (string) $post->post_content, (string) $post->post_name, (string) $post->post_excerpt, (int) $post->post_author);
+    $origin = get_post_meta((int) $post->ID, '_tk_content_spam_origin', true);
+    $channel = is_array($origin) ? (string) ($origin['channel'] ?? '') : '';
+    return tk_content_spam_analyze((string) $post->post_title, (string) $post->post_content, (string) $post->post_name, (string) $post->post_excerpt, tk_content_spam_author_to_check((int) $post->post_author, $channel));
+}
+
+/**
+ * WP-CLI without --user and cron importers create posts with author 0; that is not an injected account.
+ * Returns null to skip the unknown-author check.
+ */
+function tk_content_spam_author_to_check(int $author_id, string $channel): ?int {
+    if ($author_id === 0 && in_array($channel, array('wp-cli', 'cron'), true)) {
+        return null;
+    }
+    return $author_id;
 }
 
 function tk_content_spam_signature(array $signals): string {
@@ -182,7 +195,7 @@ function tk_content_spam_guard_filter($data, $postarr) {
         wp_unslash((string) ($data['post_content'] ?? '')),
         (string) ($data['post_name'] ?? ''),
         wp_unslash((string) ($data['post_excerpt'] ?? '')),
-        (int) ($data['post_author'] ?? 0)
+        tk_content_spam_author_to_check((int) ($data['post_author'] ?? 0), tk_content_spam_channel())
     );
     if (!$result['spam'] || tk_content_spam_is_approved((int) ($postarr['ID'] ?? 0), $result)) {
         return $data;
@@ -292,7 +305,12 @@ function tk_content_spam_cron_run(): void {
     $now = time();
     $since = (int) get_option('tk_content_spam_cron_last', 0);
     $since = $since > 0 ? $since - 5 * MINUTE_IN_SECONDS : $now - DAY_IN_SECONDS;
-    $last_id = (int) get_option('tk_content_spam_cron_last_id', 0);
+    $last_id = get_option('tk_content_spam_cron_last_id', null);
+    if ($last_id === null) {
+        // First run: start after the newest post so older content is not re-judged; the last day is still covered by post_modified_gmt.
+        $last_id = (int) $wpdb->get_var("SELECT MAX(ID) FROM {$wpdb->posts}");
+    }
+    $last_id = (int) $last_id;
     $ids = $wpdb->get_col($wpdb->prepare(
         "SELECT ID FROM {$wpdb->posts} WHERE post_status IN ('publish','future') AND (ID > %d OR post_modified_gmt >= %s) ORDER BY ID DESC LIMIT 500",
         $last_id,
@@ -315,7 +333,10 @@ function tk_content_spam_cron_run(): void {
                 $update += array('post_title' => wp_slash($clean['title']), 'post_content' => wp_slash($clean['content']), 'post_excerpt' => wp_slash($clean['excerpt']));
             }
         }
+        // Cron has no user with unfiltered_html: without this, kses would strip editors' embeds from the re-saved content.
+        kses_remove_filters();
         wp_update_post($update);
+        kses_init();
         tk_content_spam_record_hold((int) $post->ID, $result, 'hourly check', $original);
     }
     update_option('tk_content_spam_cron_last', $now, false);

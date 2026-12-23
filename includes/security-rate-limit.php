@@ -216,6 +216,9 @@ function tk_rate_limit_honey_trap_request(): void {
     if (function_exists('tk_hide_login_is_slug_path') && tk_hide_login_is_slug_path($path)) {
         return;
     }
+    if (basename($path) === 'wp-login.php' && function_exists('tk_hide_login_is_postpass_request') && tk_hide_login_is_postpass_request()) {
+        return;
+    }
     if (!tk_rate_limit_honey_trap_matches_path($path)) {
         return;
     }

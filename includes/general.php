@@ -470,6 +470,10 @@ function tk_general_clean_import_options(array $incoming): array {
         if (is_object($value)) {
             continue;
         }
+        // Access control stays as configured on this site; an imported file must not change who can manage Tool Kits.
+        if (in_array($key, array('toolkits_owner_user_id', 'toolkits_owner_only_enabled', 'toolkits_allowed_roles', 'toolkits_ip_allowlist', 'toolkits_lock_enabled'), true)) {
+            continue;
+        }
         $clean[$key] = $value;
     }
     return $clean;
@@ -480,6 +484,7 @@ function tk_general_settings_import(): void {
         wp_die('Forbidden');
     }
     tk_check_nonce('tk_general_settings_import');
+    tk_require_site_admin();
 
     if (empty($_FILES['settings_file']['tmp_name']) || !is_uploaded_file($_FILES['settings_file']['tmp_name'])) {
         wp_safe_redirect(admin_url('admin.php?page=tool-kits-general&tk_imported=fail&tk_import_msg=' . rawurlencode('No settings file uploaded.') . '#maintenance'));

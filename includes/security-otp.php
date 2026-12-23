@@ -232,6 +232,12 @@ function tk_otp_handle_verify(string $token, array $challenge, WP_User $user): v
         delete_transient('tk_otp_' . $token);
         tk_otp_render_login_form($token, __('Too many invalid OTP attempts. Please try again later.', 'tool-kits'), '', true);
     }
+    // The counters above are read-then-write; parallel requests would all see the same count. An atomic slot per
+    // user caps guesses at the configured attempts per five minutes however many requests arrive at once.
+    if (function_exists('tk_login_take_attempt') && !tk_login_take_attempt('otp', (string) $user->ID, $max_attempts, $otp_slot)) {
+        delete_transient('tk_otp_' . $token);
+        tk_otp_render_login_form($token, __('Too many invalid OTP attempts. Please try again later.', 'tool-kits'), '', true);
+    }
 
     $valid = !empty($challenge['app']) ? tk_totp_verify((int) $user->ID, $code)
         : (preg_match('/^[0-9]{6}$/D', $code) && wp_check_password($code, (string) ($challenge['hash'] ?? ''), (int) $user->ID));

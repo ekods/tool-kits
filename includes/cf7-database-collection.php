@@ -415,30 +415,9 @@ function tk_cf7dbc_flatten_submission_data($data) {
 }
 
 function tk_cf7dbc_get_user_ip() {
-    $keys = [
-        'HTTP_CF_CONNECTING_IP',
-        'HTTP_X_FORWARDED_FOR',
-        'REMOTE_ADDR',
-    ];
-
-    foreach ($keys as $key) {
-        if (empty($_SERVER[$key])) {
-            continue;
-        }
-
-        $ip = sanitize_text_field(wp_unslash($_SERVER[$key]));
-
-        if ($key === 'HTTP_X_FORWARDED_FOR') {
-            $parts = explode(',', $ip);
-            $ip = trim($parts[0]);
-        }
-
-        if (filter_var($ip, FILTER_VALIDATE_IP)) {
-            return $ip;
-        }
-    }
-
-    return '';
+    // tk_get_ip() trusts proxy headers only from Cloudflare or configured proxies; reading them directly let senders forge the IP.
+    $ip = (string) tk_get_ip();
+    return filter_var($ip, FILTER_VALIDATE_IP) ? $ip : '';
 }
 
 function tk_cf7dbc_get_unread_count() {

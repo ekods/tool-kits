@@ -873,6 +873,7 @@ function tk_role_management_redirect(string $status, string $role_slug = ''): vo
 function tk_role_management_save(): void {
     // Same gate as other Tool Kits handlers: owner-only mode and the IP allowlist apply here too.
     tk_require_admin_post('tk_role_management_save');
+    tk_require_site_admin();
 
     $original_slug = isset($_POST['original_role_slug'])
         ? sanitize_key(wp_unslash((string) $_POST['original_role_slug']))
@@ -1005,6 +1006,7 @@ function tk_role_management_save(): void {
 function tk_role_management_delete(): void {
     // Same gate as other Tool Kits handlers: owner-only mode and the IP allowlist apply here too.
     tk_require_admin_post('tk_role_management_delete');
+    tk_require_site_admin();
 
     $role_slug = isset($_POST['role_slug'])
         ? sanitize_key(wp_unslash((string) $_POST['role_slug']))

@@ -336,6 +336,15 @@ function tk_hide_login_is_wp_login_path($path) {
     return basename($normalized) === 'wp-login.php';
 }
 
+/**
+ * The password form of protected posts posts to wp-login.php?action=postpass. It only sets the post-password cookie,
+ * so it may pass without revealing the private login slug in public HTML.
+ */
+function tk_hide_login_is_postpass_request(): bool {
+    return isset($_SERVER['REQUEST_METHOD']) && strtoupper((string) $_SERVER['REQUEST_METHOD']) === 'POST'
+        && isset($_GET['action']) && $_GET['action'] === 'postpass';
+}
+
 function tk_hide_login_custom_url() {
     $slug = tk_hide_login_slug();
     if ($slug === '') {
@@ -440,7 +449,7 @@ function tk_hide_login_block() {
     }
 
     if (tk_hide_login_is_wp_login_path($path)) {
-        if (empty(tk_hide_login_slug_path())) {
+        if (empty(tk_hide_login_slug_path()) || tk_hide_login_is_postpass_request()) {
             return;
         }
         tk_hide_login_deny_direct_request();
@@ -467,7 +476,7 @@ function tk_hide_login_block_login() {
         return;
     }
     $path = strtok($path, '?');
-    if (tk_hide_login_is_slug_path($path)) {
+    if (tk_hide_login_is_slug_path($path) || tk_hide_login_is_postpass_request()) {
         return;
     }
     // WooCommerce may fall back to the signed core logout URL when its logout endpoint is disabled.

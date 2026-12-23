@@ -1173,6 +1173,7 @@ function tk_render_db_migrate_page() {
 
 function tk_db_export_handler() {
     tk_require_admin_post('tk_db_export');
+    tk_require_site_admin();
     global $wpdb;
 
     @set_time_limit(0);
@@ -1250,6 +1251,7 @@ function tk_db_export_handler() {
 
 function tk_db_import_handler() {
     tk_require_admin_post('tk_db_import');
+    tk_require_site_admin();
 
     $file = $_FILES['sql_file'] ?? array();
     $path = $file['tmp_name'] ?? '';
@@ -1370,6 +1372,7 @@ function tk_db_sql_scan_finish(array &$state): array {
 
 function tk_db_download_temp_export_handler() {
     if (!tk_is_admin_user()) wp_die('Forbidden');
+    tk_require_site_admin();
     tk_check_nonce('tk_db_download_temp_export');
     $token = isset($_GET['token']) ? sanitize_text_field($_GET['token']) : '';
     $path = tk_db_get_temp_export_path($token);
@@ -1390,6 +1393,7 @@ function tk_db_download_temp_export_handler() {
 
 function tk_db_run_find_replace_handler() {
     tk_require_admin_post('tk_db_run_replace');
+    tk_require_site_admin();
 
     $pairs = tk_db_collect_pairs_from_request();
     tk_db_save_pairs($pairs);
@@ -1418,6 +1422,7 @@ function tk_db_run_find_replace_handler() {
 
 function tk_db_export_local_prod_handler() {
     tk_require_admin_post('tk_db_export_local_prod');
+    tk_require_site_admin();
 
     $local_site_url = trim((string) tk_post('local_site_url', home_url('/')));
     $production_site_url = trim((string) tk_post('production_site_url', ''));
@@ -1473,6 +1478,7 @@ function tk_db_export_local_prod_handler() {
 
 function tk_db_change_prefix_handler() {
     tk_require_admin_post('tk_db_change_prefix');
+    tk_require_site_admin();
     global $wpdb;
 
     $new = tk_post('new_prefix');
@@ -1603,6 +1609,7 @@ function tk_db_change_prefix_handler() {
 
 function tk_db_live_replace_handler() {
     tk_require_admin_post('tk_db_live_replace');
+    tk_require_site_admin();
     global $wpdb;
 
     $pairs = tk_db_collect_pairs_from_request();

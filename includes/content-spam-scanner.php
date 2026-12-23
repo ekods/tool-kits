@@ -219,7 +219,7 @@ function tk_content_spam_held_posts(): array {
 }
 
 function tk_content_spam_render_page(): void {
-    if (!current_user_can('manage_options')) {
+    if (!current_user_can('manage_options') || !tk_toolkits_can_manage()) {
         return;
     }
     $report = get_option('tk_content_spam_report', array());
