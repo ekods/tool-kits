@@ -493,7 +493,13 @@ function tk_geo_current_faq_language(): string {
     return !is_admin() && is_singular() ? tk_geo_post_language((int) get_queried_object_id()) : get_bloginfo('language');
 }
 
+function tk_geo_home_faq_out_of_scope(): bool {
+    if (!tk_get_option('geo_home_faq', 0) || is_admin() || (is_front_page() && !is_paged())) { return false; }
+    return !is_singular() || !tk_geo_normalize_faq_items(get_post_meta((int) get_queried_object_id(), '_tk_geo_faq_items', true));
+}
+
 function tk_geo_build_faq_schema(): array {
+    if (tk_geo_home_faq_out_of_scope()) { return array(); }
     $items = tk_geo_faq_items_for_language(tk_geo_current_faq_items(), tk_geo_current_faq_language());
     if (empty($items)) {
         return array();
@@ -528,8 +534,8 @@ function tk_geo_faq_shortcode($atts = array()): string {
     }
     $GLOBALS['tk_geo_faq_rendered'] = true;
     tk_geo_enqueue_faq_styles();
-    // The head already prints this FAQ as FAQPage JSON-LD; microdata here would be a second FAQPage.
-    $microdata = !tk_geo_enabled();
+    // A shortcode off the homepage still needs markup when no head document is emitted.
+    $microdata = !tk_geo_enabled() || tk_geo_home_faq_out_of_scope();
 
     ob_start();
     ?>
@@ -1297,6 +1303,7 @@ function tk_geo_collect_top_level_schema_types($node, array &$types): void {
 
 function tk_geo_extract_jsonld_report(string $html, bool $recursive = false): array {
     $types = array();
+    $profiles = array();
     $documents = 0;
     $invalid = 0;
     $values = array();
@@ -1309,6 +1316,14 @@ function tk_geo_extract_jsonld_report(string $html, bool $recursive = false): ar
                 continue;
             }
             $values[] = $decoded;
+            foreach (tk_geo_schema_top_nodes($decoded) as $node) {
+                if (!tk_geo_schema_has_type($node, 'Organization')) { continue; }
+                foreach ((array) ($node['sameAs'] ?? array()) as $profile) {
+                    if (is_string($profile) && preg_match('~^https?://~i', $profile) && filter_var($profile, FILTER_VALIDATE_URL)) {
+                        $profiles[rtrim($profile, '/')] = true;
+                    }
+                }
+            }
             if ($recursive) {
                 tk_geo_collect_schema_types_from_node($decoded, $types);
             } else {
@@ -1320,6 +1335,7 @@ function tk_geo_extract_jsonld_report(string $html, bool $recursive = false): ar
     $analysis = $values ? tk_geo_schema_validate_json((string) json_encode($values)) : array();
     return array(
         'analysis_version' => 2,
+        'organization_profiles' => count($profiles),
         'documents' => $documents,
         'invalid' => $invalid,
         'types' => $counts,
@@ -1460,6 +1476,9 @@ function tk_geo_run_ai_access_review(): array {
         }
     }
     $home_schema = tk_geo_extract_jsonld_report($home_body, true);
+    if ($home_ok) {
+        $checks = array_merge($checks, tk_geo_public_checks($home_body, $robots_body, $home_schema));
+    }
     foreach ($agents as $agent => $info) {
         $robots_result = null;
         foreach ($robots_results as $candidate) {
@@ -1505,14 +1524,17 @@ function tk_geo_run_ai_access_review(): array {
 
     $sitemap = tk_geo_fetch_url($sitemap_url);
     $sitemap_status = is_wp_error($sitemap) ? 0 : (int) wp_remote_retrieve_response_code($sitemap);
-    $sitemap_ok = $sitemap_status >= 200 && $sitemap_status < 400;
+    $entries = $sitemap_status === 200 ? tk_geo_sitemap_entries((string) wp_remote_retrieve_body($sitemap)) : 0;
+    $sitemap_ok = $entries > 0;
+    $problem = $entries < 0 ? 'PHP DOM is unavailable for sitemap checks.' :
+        ($sitemap_status === 200 ? 'Sitemap XML is empty, incomplete or invalid.' : 'Sitemap fetch failed (HTTP ' . $sitemap_status . ').');
     $checks[] = array(
         'name' => 'Sitemap',
         'status' => $sitemap_ok ? 'ok' : 'warn',
-        'detail' => $sitemap_ok ? 'Sitemap is reachable: ' . $sitemap_url : 'Sitemap not reachable: ' . $sitemap_url,
+        'detail' => ($sitemap_ok ? $entries . ' sitemap entries.' : $problem) . ' ' . $sitemap_url,
     );
     if (!$sitemap_ok) {
-        $issues[] = 'Sitemap is not reachable.';
+        $issues[] = $problem;
     }
 
     $llms = tk_geo_fetch_url($llms_url);

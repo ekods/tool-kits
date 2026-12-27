@@ -92,6 +92,43 @@ function tk_geo_robots($text, $public): string {
     return $text;
 }
 
+/** Count URL or index entries. An HTTP 200 alone can also be a theme's HTML error page. */
+function tk_geo_sitemap_entries(string $body): int {
+    if (!class_exists('DOMDocument')) { return -1; }
+    if (trim($body) === '' || stripos($body, '<!DOCTYPE') !== false) { return 0; }
+    $doc = new DOMDocument();
+    if (!$doc->loadXML($body, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING)) { return 0; }
+    $root = $doc->documentElement;
+    $types = array('urlset' => 'url', 'sitemapindex' => 'sitemap');
+    if (!$root || !isset($types[$root->localName]) || $root->namespaceURI !== 'http://www.sitemaps.org/schemas/sitemap/0.9') { return 0; }
+    $xpath = new DOMXPath($doc);
+    $xpath->registerNamespace('sm', $root->namespaceURI);
+    $rows = $xpath->query('./sm:' . $types[$root->localName], $root);
+    foreach ($rows as $row) {
+        $url = trim($xpath->evaluate('string(sm:loc)', $row));
+        if (!preg_match('~^https?://[^/\s]+(?:/\S*)?$~iD', $url)) { return 0; }
+    }
+    return $rows->length;
+}
+
+function tk_geo_public_checks(string $html, string $robots, array $schema): array {
+    $description = tk_geo_extract_meta_content($html, 'description');
+    $length = (int) preg_match_all('/./us', $description);
+    $profiles = (int) ($schema['organization_profiles'] ?? 0);
+    $faq = tk_geo_radar_has_type($schema, array('FAQPage', 'QAPage'));
+    $signal = preg_match('/^\h*Content-Signal\h*:\h*[^\s#]/im', $robots);
+    return array(
+        array('name' => 'Homepage description', 'status' => $length >= 50 && $length <= 170 ? 'ok' : 'warn',
+            'detail' => $length . ' characters. Use 50–170 in GEO Setup > Output or the homepage SEO editor.'),
+        array('name' => 'Organization.sameAs', 'status' => $profiles >= 2 ? 'ok' : 'warn',
+            'detail' => $profiles . ' distinct profile URLs. Add official profiles in GEO Setup > Output.'),
+        array('name' => 'FAQPage / QAPage', 'status' => $faq ? 'ok' : 'warn',
+            'detail' => $faq ? 'Found in homepage JSON-LD.' : 'If applicable, add visible questions for the homepage language in GEO Setup > FAQPage.'),
+        array('name' => 'Content-Signal', 'status' => $signal ? 'ok' : 'warn',
+            'detail' => $signal ? 'Found in robots.txt.' : 'Review your policy in GEO Setup > llms.txt. Check for a physical robots.txt or CDN rules.'),
+    );
+}
+
 function tk_geo_home_description_start(): void {
     $description = (string) tk_get_option('geo_home_description', '');
     if ($description === '' || !is_front_page() || is_paged() || !tk_geo_public_page()

@@ -75,4 +75,22 @@ check_public(substr_count($faq, '<details') === 1, 'Homepage FAQ duplication');
 check_public(strpos($faq, 'Setiap Senin.') !== false && tk_geo_build_faq_schema()['mainEntity'][0]['acceptedAnswer']['text'] === 'Setiap Senin.', 'FAQ parity');
 $md = tk_geo_markdown_document('<html><head><title>Example</title></head><body><main><p>Welcome <a href="/about/">here</a>.</p><script>secret()</script><form>private</form></main>' . $faq . '</body></html>');
 check_public(strpos($md, '# Example') === 0 && strpos($md, '[here](/about/)') !== false && strpos($md, 'Setiap Senin.') !== false && !preg_match('/secret|private/', $md), 'Markdown content');
+$rows = array();
+tk_seo_sitemap_add_row($rows, array('loc' => home_url('/'), 'priority' => '1.0'), array());
+tk_seo_sitemap_add_row($rows, array('loc' => home_url('/'), 'lastmod' => '2026-01-01', 'image' => home_url('/image.jpg')), array());
+$map = tk_seo_build_sitemap_xml($rows);
+check_public(substr_count($map, '<url>') === 1 && strpos($map, '<priority>1.0') !== false && strpos($map, '<lastmod>2026-01-01') !== false && strpos($map, 'image.jpg') !== false, 'Static homepage listed twice or its metadata lost');
+check_public(tk_geo_sitemap_entries($map) === 1 && tk_geo_sitemap_entries('<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><sitemap><loc>https://example.org/page.xml</loc></sitemap></sitemapindex>') === 1, 'Valid sitemap or index rejected');
+foreach (array('<html>ok</html>', '<urlset/>', substr($map, 0, -9), '<urlset><url><loc/></url></urlset>') as $bad_map) {
+    check_public(tk_geo_sitemap_entries($bad_map) === 0, 'Invalid or truncated sitemap accepted');
+}
+$state['front'] = false;
+check_public(!tk_geo_build_faq_schema() && strpos(tk_geo_faq_shortcode(), 'schema.org/FAQPage') !== false, 'Homepage FAQ leaked to an unrelated page or shortcode lost structured data');
+$meta['_tk_geo_faq_items'] = array(array('question' => 'Page?', 'answer' => 'Yes.'));
+check_public(tk_geo_build_faq_schema()['mainEntity'][0]['name'] === 'Page?', 'Page-specific FAQ lost');
+$before = tk_geo_public_checks('<meta name="description" content="My brand">', "User-agent: *\n", array());
+check_public(array_column($before, 'status') === array('warn','warn','warn','warn'), 'Missing public settings not reported');
+$schema = array('@graph' => array(array('@type' => 'Organization', 'sameAs' => $options['geo_official_profiles']), tk_geo_build_faq_schema()));
+$after = tk_geo_public_checks($rendered, $robots, tk_geo_extract_jsonld_report('<script type="application/ld+json">' . json_encode($schema) . '</script>', true));
+check_public(array_column($after, 'status') === array('ok','ok','ok','ok'), 'Public settings not recognized');
 echo "PASS: $checks public GEO checks\n";

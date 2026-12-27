@@ -1286,7 +1286,7 @@ function tk_seo_sitemap_cache_key(): string {
     foreach (array('seo_sitemap_changefreq', 'seo_sitemap_priority', 'seo_sitemap_exclude_paths', 'seo_sitemap_include_images', 'seo_sitemap_include_taxonomies') as $key) {
         $settings[$key] = tk_get_option($key, '');
     }
-    return 'tk_seo_sitemap_v2_' . md5((string) wp_json_encode(array($settings, home_url('/'), (int) get_option('tk_seo_sitemap_generation', 0))));
+    return 'tk_seo_sitemap_v3_' . md5((string) wp_json_encode(array($settings, home_url('/'), (int) get_option('tk_seo_sitemap_generation', 0))));
 }
 
 function tk_seo_sitemap_flush_cache(): void {
@@ -1492,7 +1492,14 @@ function tk_seo_sitemap_add_row(array &$rows, array $row, array $exclude_paths):
             return;
         }
     }
-    $rows[] = $row;
+    // A static front page is also returned by WP_Query. Keep its real modification date and thumbnail.
+    if (isset($rows[$loc])) {
+        foreach (array('lastmod', 'image') as $field) {
+            if (!empty($row[$field])) { $rows[$loc][$field] = $row[$field]; }
+        }
+        return;
+    }
+    $rows[$loc] = $row;
 }
 
 function tk_seo_links_scan() {

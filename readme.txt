@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.9.21
+Stable tag: 2.9.22
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -87,6 +87,11 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.22 =
+- GEO Audit > AI Access checks the public homepage description, Organization profiles, FAQ schema and robots.txt Content-Signal. Run the review again after saving changes.
+- Check sitemap XML and count entries, including sitemap indexes. A static homepage now appears once with its page modification date, image and homepage priority.
+- With homepage FAQ display on, use the global FAQ JSON-LD on the homepage only. Other pages keep their own FAQ entries and explicit shortcodes retain visible markup.
 
 = 2.9.21 =
 Public SEO and AI discovery settings in Tool Kits > GEO Setup, plus Page Cache security checks.

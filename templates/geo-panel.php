@@ -234,7 +234,7 @@ if (!defined('ABSPATH')) { exit; }
         <div class="tk-card tk-tab-panel" data-panel-id="faqpage">
             <h3>FAQPage</h3>
             <?php tk_render_switch('geo_faq_enabled', 'Enable FAQPage Schema', 'Generate FAQPage JSON-LD from the question and answer rows below.', $faq_enabled); ?>
-            <?php tk_render_switch('geo_home_faq', 'Show FAQ on the homepage', 'Show the published questions for the current language near the footer if the FAQ shortcode has not already rendered.', tk_get_option('geo_home_faq', 0)); ?>
+            <?php tk_render_switch('geo_home_faq', 'Show FAQ on the homepage', 'Show matching questions near the footer unless the shortcode already shows them. Limit global FAQ JSON-LD to the homepage. Other pages can still use their own FAQ or shortcode.', tk_get_option('geo_home_faq', 0)); ?>
             <p class="description">Use shortcode <code>[tool_kits_geo_faq]</code> on a page to render the same FAQ as visible structured content.</p>
             <details class="tk-geo-faq-import" style="margin-top:16px;" data-current-faq="<?php echo esc_attr(wp_json_encode($faq_items)); ?>">
                 <summary><strong>Import FAQPage JSON-LD</strong></summary>
