@@ -12,6 +12,25 @@ usleep(180000);
 $fixture = json_decode((string) file_get_contents(ABSPATH . 'fixture.json'), true);
 $options = array_merge(array('page_cache_enabled' => 1, 'page_cache_ttl' => 3600, 'page_cache_exclude_paths' => "/excluded\n", 'hardening_csp_strict_enabled' => 1, 'license_site_url' => 'http://' . $_SERVER['HTTP_HOST']), $fixture);
 function tk_get_option($key, $default = null) { return $GLOBALS['options'][$key] ?? $default; }
+function home_url($path) { return 'http://' . $_SERVER['HTTP_HOST'] . $path; }
+function esc_url_raw($url) { return $url; }
+function wp_parse_url($url, $part = -1) { return parse_url($url, $part); }
+function is_singular() { return false; }
+function is_front_page() { return true; }
+function is_search() { return false; }
+function tk_seo_post_feature_enabled($feature) { return true; }
+function tk_geo_llms_enabled() { return true; }
+function get_option($key, $default = null) {
+    if ($key === 'blog_public') { return true; }
+    $file = ABSPATH . basename($key) . '.json';
+    return is_file($file) ? json_decode(file_get_contents($file), true) : $default;
+}
+function update_option($key, $value, $autoload) { file_put_contents(ABSPATH . basename($key) . '.json', json_encode($value)); }
+function tk_security_events_record($event) { file_put_contents(ABSPATH . 'events.log', json_encode($event) . "\n", FILE_APPEND); }
+function tk_heartbeat_enabled() { return true; }
+function wp_next_scheduled($hook) { return is_file(ABSPATH . $hook); }
+function wp_schedule_single_event($time, $hook) { file_put_contents(ABSPATH . $hook, $time); }
+function tk_security_alert_send($subject, $message) { file_put_contents(ABSPATH . 'alerts.log', json_encode([$subject, $message]) . "\n", FILE_APPEND); }
 function tk_license_features_enabled() { return empty($GLOBALS['options']['unlicensed']); }
 function tk_license_verified_claims() { return tk_license_features_enabled() ? array('expires_at' => time() + 86400) : false; }
 if (!empty($fixture['woocommerce'])) {
@@ -36,6 +55,8 @@ function apply_filters($name, $value) {
     return $value;
 }
 require $source . '/includes/cache.php';
+require $source . '/includes/geo-public.php';
+$options['geo_markdown_enabled'] = 1;
 require $source . '/includes/security-hardening.php';
 tk_page_cache_early_sync();
 header('X-Test-Bootstrap: loaded');
@@ -54,6 +75,7 @@ if ($_SERVER['REQUEST_URI'] === '/purge') { tk_page_cache_purge(); }
 if ($_SERVER['REQUEST_URI'] === '/stock-update') { tk_page_cache_purge(false, true); }
 // Exercise both outside and inside buffer orderings used by themes/plugins.
 if (strpos($_SERVER['REQUEST_URI'], '/outer') === 0 || strpos($_SERVER['REQUEST_URI'], '/theme') === 0) { tk_csp_start_buffer(); }
+tk_geo_public_headers();
 tk_page_cache_maybe_serve();
 tk_page_cache_start_buffer();
 if ($_SERVER['REQUEST_URI'] === '/homepage-with-products/') {
@@ -62,4 +84,12 @@ if ($_SERVER['REQUEST_URI'] === '/homepage-with-products/') {
 if (strpos($_SERVER['REQUEST_URI'], '/inner') === 0) { tk_csp_start_buffer(); }
 http_response_code(200);
 if ($_SERVER['REQUEST_URI'] === '/json') { echo '{"ok":true}'; return; }
+if (strpos($_SERVER['REQUEST_URI'], '/suspect') === 0) {
+    echo '<html><body><meta http-equiv="refresh" content="0;url=https://example.invalid/"></body></html>';
+    return;
+}
+if ($_SERVER['REQUEST_URI'] === '/large') {
+    echo '<html><body>' . str_repeat('a', 524288) . '</body></html>';
+    return;
+}
 echo '<!doctype html><html><head><title>Cache fixture</title><style nonce="previous">body { color: rgb(12, 34, 56); }</style></head><body><h1>Public fixture</h1><script>window.fixtureExecuted = true; document.documentElement.dataset.scriptOne = "ok";</script><script nonce="previous">window.secondExecuted = true; document.documentElement.dataset.scriptTwo = "ok"; document.documentElement.dataset.cssApplied = getComputedStyle(document.body).color;</script></body></html>';

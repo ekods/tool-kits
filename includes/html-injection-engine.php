@@ -38,7 +38,7 @@ final class TK_HTML_Injection_Engine {
             || ($node->hasAttribute('height') && (string) $node->getAttribute('height') === '0');
     }
 
-    public static function scan(string $html, string $origin, array $trusted = array(), int $depth = 0, bool $stored = false, ?array $providers = null): array {
+    public static function scan(string $html, string $origin, array $trusted = array(), int $depth = 0, bool $stored = false, ?array $providers = null, bool $for_cache = false): array {
         $result = array('findings' => array(), 'suppressed' => array(), 'resources' => array(), 'limited' => false, 'audit_overflow' => 0);
         if (strlen($html) > self::MAX_BYTES) { $result['limited'] = true; return $result; }
         if (strpos($html, '<') === false) { return $result; }
@@ -50,9 +50,17 @@ final class TK_HTML_Injection_Engine {
         if (!$loaded) { $result['limited'] = true; return $result; }
         $base_safe = true;
         foreach ($document->getElementsByTagName('base') as $base) { if ($base->hasAttribute('href')) { $parts = TK_HTML_Injection_Context::url($base->getAttribute('href'), $origin); $base_safe = $parts && TK_HTML_Injection_Context::same_origin($parts, $origin); break; } }
-        $add = function (DOMElement $node, string $rule, string $severity, string $reason, string $host = '', array $meta = array()) use (&$result, $document) {
+        $add = function (DOMElement $node, string $rule, string $severity, string $reason, string $host = '', array $meta = array()) use (&$result, $document, $for_cache) {
             $severity = $severity === 'review' ? 'low' : $severity;
             $action = $meta['action'] ?? (in_array($severity, array('critical', 'high'), true) ? 'REPORT' : 'REVIEW');
+            // Cache writes need only the blocking rule. Avoid cloning DOM subtrees or collecting snippets.
+            if ($for_cache) {
+                if ($action !== 'SKIP' && (in_array($severity, array('high', 'critical'), true)
+                    || in_array($rule, array('encoded_execution', 'hidden_external_link', 'external_meta_redirect', 'script_redirect'), true))) {
+                    $result['findings'][] = array('rule' => $rule);
+                }
+                return;
+            }
             $copy = $node->cloneNode(true); $copy->removeAttribute('nonce');
             $opening = $document->saveHTML($copy);
             $normalized = $copy->cloneNode(true);
@@ -67,6 +75,7 @@ final class TK_HTML_Injection_Engine {
         };
         $visited = 0;
         foreach ($document->getElementsByTagName('*') as $node) {
+            if ($for_cache && $result['findings']) { break; }
             if (++$visited > 15000) { $result['limited'] = true; break; }
             $tag = strtolower($node->tagName); $has_events = false;
             foreach ($node->attributes as $attribute) { if (preg_match('/^on[a-z]+$/iD', $attribute->name)) { $has_events = true; } }
@@ -85,6 +94,8 @@ final class TK_HTML_Injection_Engine {
                 }
                 if (in_array($name, array('src', 'href', 'action', 'formaction', 'xlink:href', 'data'), true)) {
                     $normalized = preg_replace('/[\x00-\x20\x7f]+/', '', $value);
+                    if ($for_cache && $tag === 'a' && $name === 'href' && preg_match('/^javascript:void\(0\);?$/iD', $normalized)) { continue; }
+                    if ($for_cache && $tag === 'img' && $name === 'src' && preg_match('~^data:image/svg\+xml[;,]~i', $normalized)) { continue; }
                     if (preg_match('~^(?:javascript|vbscript):~i', $normalized)) { $add($node, 'executable_url', 'high', 'Executable URL in ' . $name . ' can run code when the element is used.'); }
                     elseif (preg_match('~^data:(?:text/html|(?:application|text)/(?:javascript|ecmascript)|image/svg\+xml)~i', $normalized)) { $add($node, 'active_data_url', 'high', 'An active document/script is embedded in a data URL. Review its origin.'); }
                 }
@@ -121,7 +132,12 @@ final class TK_HTML_Injection_Engine {
                 elseif ($external) { $add($node, 'external_iframe', 'low', 'Iframe uses an unreviewed external host; verify this embed.', $host); }
                 if ($node->hasAttribute('srcdoc')) {
                     if ($depth < 2) {
-                        $nested = self::scan($node->getAttribute('srcdoc'), $origin, $trusted, $depth + 1, $stored, $providers);
+                        $nested = self::scan($node->getAttribute('srcdoc'), $origin, $trusted, $depth + 1, $stored, $providers, $for_cache);
+                        if ($for_cache) {
+                            if ($nested['findings']) { return $nested; }
+                            $result['limited'] = $result['limited'] || $nested['limited'];
+                            continue;
+                        }
                         foreach (array('findings', 'suppressed') as $bucket) { foreach ($nested[$bucket] as $finding) { $finding['reason'] = 'Inside iframe srcdoc: ' . $finding['reason']; $finding['location'] = $node->getNodePath() . '/srcdoc' . $finding['location']; $finding['line'] = max(1, $node->getLineNo()); self::retain($result, $finding); } }
                         $result['resources'] = array_merge($result['resources'], $nested['resources']); $result['limited'] = $result['limited'] || $nested['limited']; $result['audit_overflow'] += $nested['audit_overflow'];
                     } else { $result['limited'] = true; }

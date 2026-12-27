@@ -174,6 +174,7 @@ if (!defined('ABSPATH')) { exit; }
                 </div>
             </dl>
             <?php tk_render_switch('geo_enabled', 'Enable GEO JSON-LD Output', 'Print enabled custom JSON-LD, FAQPage, and ItemList documents on public pages.', $enabled); ?>
+            <input type="hidden" name="tk_geo_public_fields" value="1">
             <div style="margin-top:16px;">
                 <?php tk_render_switch('seo_schema_enabled', 'SEO JSON-LD Schema', 'Generate WebSite, Organization, WebPage, Article, and Service schema through GEO output.', $seo_schema); ?>
                 <?php tk_render_switch('seo_breadcrumb_enabled', 'BreadcrumbList Schema', 'Generate a hierarchy-aware breadcrumb graph and connect it to WebPage.', $seo_breadcrumb); ?>
@@ -183,6 +184,23 @@ if (!defined('ABSPATH')) { exit; }
                 <p class="description">This setting was moved from SEO so all JSON-LD output is managed from GEO.</p>
                 <p class="description">Schema types are detected automatically from the content type. No manual mapping is required.</p>
             </div>
+            <h3>Public search details</h3>
+            <p><label for="tk-geo-profiles"><strong>Official profiles (Organization.sameAs)</strong></label></p>
+            <textarea class="large-text code" id="tk-geo-profiles" name="geo_official_profiles" rows="3"><?php echo esc_textarea(implode("\n", (array) tk_get_option('geo_official_profiles', array()))); ?></textarea>
+            <p class="description">Enter at least two verified profile URLs, one HTTPS address per line. Tool Kits combines them with theme profiles when it generates Organization schema.</p>
+            <p><label for="tk-geo-home-description"><strong>Homepage meta description</strong></label></p>
+            <textarea class="large-text" id="tk-geo-home-description" name="geo_home_description" minlength="50" maxlength="170" rows="3"><?php echo esc_textarea((string) tk_get_option('geo_home_description', '')); ?></textarea>
+            <p class="description">Use 50–170 characters or leave blank to keep the current description. Requires SEO Toolkit and meta descriptions. Page-specific SEO text takes priority.</p>
+            <?php tk_render_switch('geo_hreflang_enabled', 'Language alternates (hreflang)', 'Add x-default to Polylang or WPML translation links. For a single language, leave this off.', tk_get_option('geo_hreflang_enabled', 0)); ?>
+            <p><label for="tk-geo-default-language">Default language</label>
+                <select id="tk-geo-default-language" name="geo_default_language">
+                    <option value="id" <?php selected(tk_get_option('geo_default_language', 'id'), 'id'); ?>>Indonesia</option>
+                    <option value="en" <?php selected(tk_get_option('geo_default_language', 'id'), 'en'); ?>>English</option>
+                </select>
+            </p>
+            <label for="tk-geo-pairs"><strong>Manual translation pairs</strong></label>
+            <textarea id="tk-geo-pairs" name="geo_language_pairs" class="large-text code" rows="3" placeholder="/tentang/ | /en/about/"><?php echo esc_textarea(implode("\n", array_map(static function ($pair) { return implode(' | ', $pair); }, (array) tk_get_option('geo_language_pairs', array())))); ?></textarea>
+            <p class="description">Only for sites without Polylang or WPML. List existing paths as ID | EN, one pair per line. Both pages publish the same language links.</p>
         </div>
 
         <div class="tk-card tk-tab-panel" data-panel-id="custom-jsonld">
@@ -216,6 +234,7 @@ if (!defined('ABSPATH')) { exit; }
         <div class="tk-card tk-tab-panel" data-panel-id="faqpage">
             <h3>FAQPage</h3>
             <?php tk_render_switch('geo_faq_enabled', 'Enable FAQPage Schema', 'Generate FAQPage JSON-LD from the question and answer rows below.', $faq_enabled); ?>
+            <?php tk_render_switch('geo_home_faq', 'Show FAQ on the homepage', 'Show the published questions for the current language near the footer if the FAQ shortcode has not already rendered.', tk_get_option('geo_home_faq', 0)); ?>
             <p class="description">Use shortcode <code>[tool_kits_geo_faq]</code> on a page to render the same FAQ as visible structured content.</p>
             <details class="tk-geo-faq-import" style="margin-top:16px;" data-current-faq="<?php echo esc_attr(wp_json_encode($faq_items)); ?>">
                 <summary><strong>Import FAQPage JSON-LD</strong></summary>
@@ -422,6 +441,9 @@ if (!defined('ABSPATH')) { exit; }
             <h3>llms.txt Generator</h3>
             <p>Render a virtual <code>/llms.txt</code> for LLM crawlers. Auto mode can be edited: generate a draft, adjust the textarea, then save.</p>
             <?php tk_render_switch('geo_llms_enabled', 'Enable llms.txt', 'Serve a text/plain llms.txt document at the site root.', $llms_enabled); ?>
+            <?php tk_render_switch('geo_markdown_enabled', 'Markdown for AI agents', 'Offer public pages as text/markdown on explicit request. Requires PHP DOM. HTML remains the default.', tk_get_option('geo_markdown_enabled', $llms_enabled)); ?>
+            <?php tk_render_switch('geo_content_signal_enabled', 'Content-Signal in robots.txt', 'Declare search=yes, ai-input=yes, ai-train=no in virtual robots.txt. Existing Content-Signal directives take priority.', tk_get_option('geo_content_signal_enabled', 0)); ?>
+            <p class="description">Public pages advertise enabled formats through HTTP Link headers. A physical robots.txt or sitemap.xml file on the server takes priority over WordPress output.</p>
             <div class="tk-grid tk-grid-2" style="gap:16px; margin-top:16px;">
                 <div>
                     <label>Mode</label>

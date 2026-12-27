@@ -26,6 +26,7 @@ function tk_heartbeat_init() {
     add_action('admin_post_tk_heartbeat_settings', 'tk_heartbeat_settings_save');
     add_action('rest_api_init', 'tk_heartbeat_recheck_register');
     add_action('tk_heartbeat_cron', 'tk_heartbeat_cron_run');
+    add_action('tk_cache_security_heartbeat', 'tk_heartbeat_cron_run');
     add_action('init', 'tk_heartbeat_schedule');
     add_action('init', 'tk_heartbeat_register_cron_monitors', PHP_INT_MAX);
 }
@@ -162,7 +163,7 @@ function tk_heartbeat_enabled(): bool {
 function tk_heartbeat_schedule() {
     if (!tk_heartbeat_enabled()) {
         // Runs on every init: the cron array is autoloaded, but delete_option() would query the DB each request.
-        if (wp_next_scheduled('tk_heartbeat_cron') || wp_next_scheduled('tk_heartbeat_retry')) {
+        if (wp_next_scheduled('tk_heartbeat_cron') || wp_next_scheduled('tk_heartbeat_retry') || wp_next_scheduled('tk_cache_security_heartbeat')) {
             tk_heartbeat_unschedule();
         }
         return;
@@ -179,6 +180,7 @@ function tk_heartbeat_schedule() {
 }
 
 function tk_heartbeat_unschedule() {
+    wp_clear_scheduled_hook('tk_cache_security_heartbeat');
     wp_clear_scheduled_hook('tk_heartbeat_cron');
     wp_clear_scheduled_hook('tk_heartbeat_retry');
     delete_option('tk_jobs_heartbeat');
@@ -270,6 +272,7 @@ function tk_heartbeat_payload(): array {
         'seo_geo' => tk_heartbeat_seo_geo_summary(),
         'operations' => tk_heartbeat_operations_summary(),
         'login_security' => function_exists('tk_login_summary') ? tk_login_summary() : null,
+        'cache_security' => function_exists('tk_page_cache_security_summary') ? (tk_page_cache_security_summary() ?: null) : null,
     );
 }
 

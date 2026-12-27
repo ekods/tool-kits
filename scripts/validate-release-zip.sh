@@ -72,6 +72,13 @@ if ! grep -qx 'tool-kits/includes/malware-scanner.php' <<<"$LISTING"; then
   exit 1
 fi
 
+for file in cache.php cache-runtime.php cache-security.php html-injection-engine.php html-injection-context.php html-injection-css.php geo-public.php geo-markdown.php; do
+  if ! grep -Fqx "tool-kits/includes/$file" <<<"$LISTING"; then
+    echo "Missing public page dependency: $file" >&2
+    exit 1
+  fi
+done
+
 for file in health-center.php health-center-engine.php health-center-view.php health-center-summary.php health-center-policy.php health-center-recheck.php health-center-history.php health-center-probe.php; do
   if ! grep -Fqx "tool-kits/includes/$file" <<<"$LISTING"; then
     echo "Missing required Health Center include: $file" >&2

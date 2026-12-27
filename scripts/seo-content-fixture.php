@@ -41,13 +41,13 @@ function is_admin() { return $GLOBALS['state']['admin']; }
 function wp_doing_ajax() { return $GLOBALS['state']['ajax'] ?? false; }
 function is_feed() { return $GLOBALS['state']['feed'] ?? false; }
 function is_singular() { return true; }
-function is_front_page() { return false; }
+function is_front_page() { return $GLOBALS['state']['front'] ?? false; }
 function is_home() { return false; }
 function tk_license_features_enabled() { return $GLOBALS['state']['licensed']; }
 function get_queried_object_id() { return 42; }
 function get_theme_mod($name) { return $GLOBALS['theme_mods'][$name] ?? ''; }
 function apply_filters($name, $value) { return $name === 'tk_seo_theme_managed_seo' ? $GLOBALS['state']['theme'] : $value; }
-function get_bloginfo($key) { return $key === 'name' ? 'BRANDKRAFT' : 'Brand strategy and design.'; }
+function get_bloginfo($key) { return array('name' => 'BRANDKRAFT', 'charset' => 'UTF-8')[$key] ?? 'Brand strategy and design.'; }
 function get_the_title($id) { return 'Company'; }
 function get_the_excerpt() { return $GLOBALS['post']->post_excerpt; }
 function get_site_icon_url($size) { return $GLOBALS['site_icon'] ?? ''; }

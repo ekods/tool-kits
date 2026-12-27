@@ -97,6 +97,7 @@ function tk_page_cache_early_fingerprint(): string {
     return md5((string) wp_json_encode(array(
         !empty($GLOBALS['tk_page_cache_early_deactivated']), tk_cache_page_enabled(), tk_license_features_enabled(),
         tk_page_cache_early_hook_requirements(), (int) tk_get_option('page_cache_ttl', 3600),
+        function_exists('tk_geo_markdown_enabled') && tk_geo_markdown_enabled(),
         (string) tk_get_option('page_cache_exclude_paths', ''), tk_page_cache_dir(), defined('TK_VERSION') ? TK_VERSION : '',
         is_array($claims) ? (int) ($claims['expires_at'] ?? 0) : 0, home_url('/'),
         (int) tk_get_option('hide_login_enabled', 0), (string) tk_get_option('hide_login_slug', ''),
@@ -145,6 +146,7 @@ function tk_page_cache_early_sync(): void {
     }
     $config = array(
         'format' => TK_Page_Cache_Runtime::FORMAT,
+        'markdown' => function_exists('tk_geo_markdown_enabled') && tk_geo_markdown_enabled(),
         'version' => defined('TK_VERSION') ? TK_VERSION : '',
         'enabled' => true,
         'ttl' => max(0, (int) tk_get_option('page_cache_ttl', 3600)),
@@ -194,6 +196,8 @@ function tk_page_cache_early_option_changed($option, $old = null, $new = null): 
     if (!in_array($option, array('tk_options', 'active_plugins', 'active_sitewide_plugins', 'home', 'siteurl'), true)) { return false; }
     if ($option === 'tk_options' && is_array($old) && is_array($new)) {
         $keys = array('page_cache_enabled', 'page_cache_ttl', 'page_cache_exclude_paths', 'license_status', 'license_key', 'license_signature', 'license_receipt', 'license_type', 'license_site_url', 'license_expires_at', 'toolkits_install_id', 'hardening_waf_enabled', 'hardening_httpauth_enabled', 'hide_login_enabled', 'hide_login_slug');
+        $keys[] = 'geo_llms_enabled';
+        $keys[] = 'geo_markdown_enabled';
         $changed = false;
         foreach ($keys as $key) { if (($old[$key] ?? null) !== ($new[$key] ?? null)) { $changed = true; break; } }
         if (!$changed) { return false; }

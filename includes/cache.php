@@ -1,6 +1,7 @@
 <?php
 if (!defined('ABSPATH')) { exit; }
 require_once __DIR__ . '/cache-runtime.php';
+require_once __DIR__ . '/cache-security.php';
 require_once __DIR__ . '/cache-early.php';
 require_once __DIR__ . '/cache-woocommerce.php';
 
@@ -429,7 +430,8 @@ function tk_cache_response_allows_store(): bool {
         if (strpos($header, 'content-type:') === 0 && strpos($header, 'text/html') === false) { return false; }
         if (strpos($header, 'vary:') === 0) {
             $vary = array_filter(array_map('trim', explode(',', substr($header, strlen('vary:')))));
-            if (array_diff($vary, array('accept-encoding'))) { return false; }
+            $allowed = !empty($GLOBALS['tk_geo_vary_accept']) ? array('accept-encoding', 'accept') : array('accept-encoding');
+            if (array_diff($vary, $allowed)) { return false; }
         }
         if (strpos($header, 'cache-control:') === 0 && preg_match('/\b(no-store|no-cache|private)\b/', $header)) {
             return false;
@@ -443,6 +445,7 @@ function tk_cache_response_allows_store(): bool {
 }
 
 function tk_cache_is_cacheable_request() {
+    if (!empty($GLOBALS['tk_geo_markdown_request'])) { return false; }
     if (!tk_license_features_enabled()) {
         return false;
     }
@@ -499,14 +502,27 @@ function tk_page_cache_maybe_serve() {
         return;
     }
     $ttl = (int) tk_get_option('page_cache_ttl', 3600);
+    $refresh = false;
     if ($ttl > 0 && (time() - filemtime($path)) > $ttl) {
         // One writer refreshes an expired page; contenders may use a short stale window.
-        if (tk_page_cache_acquire_writer() || time() - filemtime($path) > $ttl + 30) {
-            return;
-        }
+        $refresh = tk_page_cache_acquire_writer();
+        if (!$refresh && time() - filemtime($path) > $ttl + 30) { return; }
     }
-    $page = TK_Page_Cache_Runtime::read($path, 0); // TTL/stale window checked above.
-    if ($page === null || headers_sent() || !tk_cache_response_allows_store()) { return; }
+    $page = TK_Page_Cache_Runtime::read($path, 0, $failure);
+    // Early reads fall through to this point. Two atomic renames can briefly expose
+    // a mixed pair. Only report failures confirmed while we own the writer lock.
+    if ($failure !== null) {
+        if (!$refresh) {
+            if (!tk_page_cache_acquire_writer()) { return; }
+            TK_Page_Cache_Runtime::read($path, 0, $failure);
+        }
+        if ($failure !== null) {
+            tk_page_cache_discard($path);
+            tk_page_cache_report('integrity', $failure);
+        }
+        return;
+    }
+    if ($refresh || $page === null || headers_sent() || !tk_cache_response_allows_store()) { return; }
     $nonce = tk_page_cache_csp_nonce();
     // Current request headers take priority; retain cached theme headers that
     // would otherwise be skipped when a theme emits them at template_redirect.
@@ -569,6 +585,12 @@ function tk_page_cache_release_writer(): void {
     $tk_page_cache_writer = null;
 }
 
+/** Called only while holding the matching writer lock. */
+function tk_page_cache_discard(string $path): void {
+    @unlink($path);
+    @unlink($path . '.meta.json');
+}
+
 function tk_page_cache_callback($html, $phase = PHP_OUTPUT_HANDLER_FINAL) {
     global $tk_page_cache_writer;
     if (empty($tk_page_cache_writer)) { return $html; }
@@ -598,7 +620,16 @@ function tk_page_cache_callback($html, $phase = PHP_OUTPUT_HANDLER_FINAL) {
         $stored_html = TK_Page_Cache_Runtime::html_nonce($html);
         // On a PCRE failure (backtrack/JIT limit on a large page) html_nonce returns the page with this
         // visitor's nonce still in it; storing that would break CSP for every later visitor.
-        if (preg_last_error() !== PREG_NO_ERROR) { return $html; }
+        $problem = preg_last_error() !== PREG_NO_ERROR
+            ? array('incomplete', 'nonce_processing_failed')
+            : tk_page_cache_inspect($stored_html);
+        if ($problem !== null) {
+            tk_page_cache_discard($tk_page_cache_writer['path']);
+            header('Cache-Control: private, no-store');
+            header('X-Tool-Kits-Cache: BYPASS');
+            tk_page_cache_report($problem[0], $problem[1]);
+            return $html;
+        }
         $state = $tk_page_cache_writer['state'];
         if (!flock($state, LOCK_SH)) { return $html; }
         rewind($state);
@@ -617,7 +648,10 @@ function tk_page_cache_callback($html, $phase = PHP_OUTPUT_HANDLER_FINAL) {
                         'sha256' => hash('sha256', $stored_html), 'headers' => $headers,
                     );
                     // Readers reject a mismatched pair during publication.
-                    tk_page_cache_early_atomic_write($path . '.meta.json', (string) json_encode($meta, JSON_UNESCAPED_SLASHES));
+                    $json = json_encode($meta, JSON_UNESCAPED_SLASHES);
+                    if ($json === false || !tk_page_cache_early_atomic_write($path . '.meta.json', $json)) {
+                        tk_page_cache_discard($path);
+                    }
                 }
                 if (is_file($tmp)) { @unlink($tmp); }
             }
@@ -880,6 +914,9 @@ function tk_page_cache_should_ignore_option_change(string $option): bool {
         'tk_hardening_uploads_rule',
         'tk_hardening_root_rules_hash',
         'tk_page_cache_early_state',
+        'tk_page_cache_event_injection',
+        'tk_page_cache_event_integrity',
+        'tk_page_cache_event_incomplete',
     );
 
     if (in_array($option, $ignored, true)) {
@@ -1424,6 +1461,7 @@ function tk_render_cache_page() {
                     </div>
 
                     <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                        <?php tk_page_cache_security_status(); ?>
                         <?php tk_nonce_field('tk_cache_save'); ?>
                         <input type="hidden" name="action" value="tk_cache_save">
                         

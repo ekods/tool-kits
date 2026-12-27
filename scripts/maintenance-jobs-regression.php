@@ -141,6 +141,7 @@ function delete_post_meta($id, $key) { global $wpdb; return $wpdb->query($wpdb->
 require dirname(__DIR__) . '/includes/db-cleanup-job.php';
 require dirname(__DIR__) . '/includes/security-alerts.php';
 require dirname(__DIR__) . '/includes/monitoring-heartbeat.php';
+require dirname(__DIR__) . '/includes/cache-security.php';
 
 function cleanup_command($command, $job, $owner = 7) { return tk_db_cleanup_job_command($command, array('job_id' => $job['id']), $owner); }
 function finish_cleanup($job) {
@@ -297,13 +298,16 @@ $alert = get_option($login_key); $alert['created'] = time() - DAY_IN_SECONDS - 1
 check_job($user_meta[5]['tk_admin_login_ips'] === array('198.51.100.1') && !get_option($login_key), 'expired login alert kept its IP as known');
 
 // Heartbeat backoff, regenerated payload, Retry-After, permanent errors, and bounded retries.
+$detected = time() - 30;
+update_option('tk_page_cache_event_injection', array('time' => $detected, 'path' => '/private-page/', 'file' => 'private.html'), false);
+check_job(tk_heartbeat_payload()['cache_security'] === array('injection_at' => $detected), 'cache heartbeat leaked page detail or omitted alert');
 $hb_results[] = new WP_Error(); $result = tk_heartbeat_run(); $state = get_option('tk_jobs_heartbeat');
 check_job(!$result['ok'] && $state['next'] >= time() + 59 && $state['attempts'] === 1, 'transport failure did not schedule retry');
 $count = count($heartbeats); tk_heartbeat_run(true); check_job(count($heartbeats) === $count, 'heartbeat retry ignored due time');
 $state['next'] = time() - 1; update_option('tk_jobs_heartbeat', $state, false);
 $settings['license_key'] = 'ROTATED-SECRET'; tk_heartbeat_run(true);
 check_job(end($heartbeats)['license_key'] === 'ROTATED-SECRET' && !get_option('tk_jobs_heartbeat') && !wp_next_scheduled('tk_heartbeat_retry'), 'retry used stored credentials or did not clear state');
-$hb_results[] = array('code' => 429, 'headers' => array('retry-after' => gmdate(DATE_RFC7231, time() + 600)), 'body' => 'SENSITIVE-ECHO');
+$hb_results[] = array('code' => 429, 'headers' => array('retry-after' => gmdate('D, d M Y H:i:s \G\M\T', time() + 600)), 'body' => 'SENSITIVE-ECHO');
 tk_heartbeat_run(); $state = get_option('tk_jobs_heartbeat');
 check_job($state['next'] >= time() + 599 && strpos(json_encode($GLOBALS['diagnostic']), 'SENSITIVE-ECHO') === false, 'Retry-After date or diagnostic redaction failed');
 $state['next'] = time() - 1; update_option('tk_jobs_heartbeat', $state, false);

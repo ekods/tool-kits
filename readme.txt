@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.9.19
+Stable tag: 2.9.21
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -87,6 +87,26 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.21 =
+Public SEO and AI discovery settings in Tool Kits > GEO Setup, plus Page Cache security checks.
+
+- This release includes the 2.9.20 cache safeguards below. Suspected injection and incomplete HTML scans skip caching. Integrity failures trigger a fresh render. Review events under Tool Kits > Cache > Page Cache.
+
+- In llms.txt, enable Markdown for explicit Accept requests. Public HTML and Markdown responses advertise Vary: Accept and the available representations through Link headers. Markdown follows the existing llms.txt setting until explicitly saved. It requires PHP DOM, uses rendered HTML up to 4 MiB and bypasses the HTML cache. Authenticated browsers, protected content and account pages keep their original responses.
+- Optionally declare search=yes, ai-input=yes, ai-train=no on the virtual robots.txt. Existing Content-Signal directives take priority. The configured XML sitemap is advertised once. Sitemap generation runs after post type registration and escapes URLs for XML.
+- In Output, supply official HTTPS profiles for Organization.sameAs, a 50–170 character homepage description, and optional ID/EN translation paths. Polylang and WPML sites use their existing language links with an optional x-default.
+- In FAQPage, optionally display the configured questions and answers on the homepage. The FAQ shortcode still works and takes precedence over automatic placement.
+- Purge external caches after updating. Physical robots.txt or sitemap.xml files served directly by the web server take precedence over the virtual WordPress endpoints.
+
+= 2.9.20 =
+Page Cache checks rendered HTML before writing files and reports failed integrity checks.
+
+- Existing pages are regenerated on demand. Tool Kits checks local HTML on cache writes without fetching linked resources. Strong injection indicators or incomplete scans skip caching and set no-store. The original WordPress response still reaches the visitor.
+- The scanner requires PHP DOM. It skips pages over 512 KiB and pages beyond its analysis limits. Review the latest event for each category under Tool Kits > Cache > Page Cache.
+- A missing or damaged metadata file or a SHA-256 mismatch triggers a fresh read under the writer lock before Tool Kits discards the affected pair. A checksum detects disagreement between the two files. It cannot authenticate an attacker-controlled pair.
+- Tool Kits logs the path without query values, UTC time, reason and cache filename locally. Suspected injection and integrity failures use configured security alerts and request a prompt WP-Cron heartbeat when enabled. Repeated alerts are grouped for ten minutes per category.
+- NexaMonitor receives only the latest timestamp per cache event category. Check the original site for the source of a warning before clearing caches. A scanner warning alone does not confirm an infection.
 
 = 2.9.19 =
 Feature release: weekly summary by email, webhook or Telegram. Off until turned on.

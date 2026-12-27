@@ -80,6 +80,22 @@ def main():
                     checks += 1
 
                 cache = root / "wp-content/cache/tool-kits/page"
+                for headers in [cold_headers, hit_headers]:
+                    assert 'Accept' in headers['vary']
+                    assert '/llms.txt>; rel="describedby"' in headers['link']
+                    assert '/theme>; rel="alternate"; type="text/markdown"' in headers['link']
+                for path in ["/theme", "/cold-markdown"]:
+                    headers, body, _ = request(path, "GET", {"Accept": "text/markdown, text/html;q=0.4"})
+                    assert headers['content-type'].startswith('text/markdown') and 'Accept' in headers['vary'], headers
+                    assert "# Public fixture" in body and "script" not in body and "<html" not in body, body
+                    assert "x-tool-kits-cache" not in headers
+                assert request("/cold-markdown")[0]["x-tool-kits-cache"] == "MISS"
+                for accept in ["text/html", "*/*", "text/markdown;q=0", "text/markdown;q=0.1, text/html"]:
+                    headers, body, _ = request("/theme", "GET", {"Accept": accept})
+                    assert headers["x-tool-kits-cache"] == "HIT-EARLY" and "<html" in body
+                assert request("/theme", "GET", {"Accept": "text/markdown", "Cookie": "wordpress_logged_in_test=1"})[0]['content-type'].startswith("text/html")
+                assert request("/cart", "GET", {"Accept": "text/markdown"})[0]['content-type'].startswith("text/html")
+                checks += 11
                 for html_file in cache.glob("*.html"):
                     assert " nonce=" not in html_file.read_text(), "Nonce persisted on disk"
                     meta = json.loads(html_file.with_suffix(".html.meta.json").read_text())
@@ -147,6 +163,28 @@ def main():
                 headers, _, _ = request("/outer")
                 assert headers["x-tool-kits-cache"] == "MISS"
                 checks += 3
+
+                # A persistent mismatch must fall through the early drop-in, log once
+                # under the writer lock, and regenerate only from inspected HTML.
+                events = root / "events.log"
+                alerts = root / "alerts.log"
+                assert "invalid_metadata" in events.read_text()
+                assert "sha256_mismatch" in events.read_text()
+                assert "corrupt" not in html_path.read_text()
+                assert request("/outer")[0]["x-tool-kits-cache"] == "HIT-EARLY"
+                for uri in ["/suspect?utm_source=private-token", "/suspect", "/large"]:
+                    headers, body, _ = request(uri)
+                    assert headers["x-tool-kits-cache"] == "BYPASS" and "no-store" in headers["cache-control"]
+                    assert ("example.invalid" in body) if uri.startswith("/suspect") else len(body) > 524288
+                    name = hashlib.md5(f"http|127.0.0.1:{port}|{uri.split('?')[0]}".encode()).hexdigest()
+                    assert not list(cache.glob(name + ".*"))
+                assert events.read_text().count("external_meta_redirect") == 1
+                assert "size_limit" in events.read_text()
+                assert len(alerts.read_text().splitlines()) == 2
+                assert (root / "tk_cache_security_heartbeat").is_file()
+                assert "private-token" not in events.read_text() + alerts.read_text()
+                assert "example.invalid" not in events.read_text() + alerts.read_text()
+                checks += 6
 
                 request("/purge", "POST")
                 assert not list(cache.glob("*.html")) and not list(cache.glob("*.meta.json"))

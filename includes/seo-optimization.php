@@ -50,7 +50,7 @@ function tk_seo_opt_init() {
     add_action('admin_enqueue_scripts', 'tk_seo_content_panel_enqueue');
     add_action('wp_ajax_tk_seo_copy_locale', 'tk_seo_copy_locale_ajax');
 
-    add_action('init', 'tk_seo_sitemap_maybe_render', 1);
+    add_action('wp_loaded', 'tk_seo_sitemap_maybe_render', 0);
     foreach (array('save_post', 'deleted_post', 'trashed_post', 'created_term', 'edited_term', 'delete_term', 'update_option_permalink_structure') as $hook) {
         add_action($hook, 'tk_seo_sitemap_flush_cache');
     }
@@ -283,6 +283,8 @@ function tk_seo_generate_description() {
         $description = tk_seo_expand_variables((string) get_post_meta(get_queried_object_id(), '_tk_seo_meta_description', true), (int) get_queried_object_id());
         if ($description !== '') { return trim((string) preg_replace('/\s+/', ' ', wp_strip_all_tags($description))); }
     }
+    $home_description = (string) tk_get_option('geo_home_description', '');
+    if ($home_description !== '' && !is_admin() && is_front_page() && !is_paged()) { return $home_description; }
     if (!empty($global['description']['value'])) { return $global['description']['value']; }
     if (is_singular()) {
         $description = trim(wp_strip_all_tags(strip_shortcodes(get_the_excerpt())));
@@ -603,14 +605,14 @@ function tk_seo_organization_data(): array {
         $logo = tk_seo_og_image_url();
     }
 
-    $same_as = array_filter(array_map('esc_url_raw', array(
+    $same_as = array_filter(array_map('esc_url_raw', array_merge((array) tk_get_option('geo_official_profiles', array()), array(
         tk_seo_theme_option('themes_linkedin', ''),
         tk_seo_theme_option('themes_instagram', ''),
         tk_seo_theme_option('themes_facebook', ''),
         tk_seo_theme_option('themes_x', ''),
         tk_seo_theme_option('themes_youtube', ''),
         tk_seo_theme_option('themes_tiktok', ''),
-    )));
+    ))));
 
     $telephone = array_filter(array_map('trim', explode(',', (string) tk_seo_theme_option('themes_telephone', ''))));
     // The WordPress notification address is private, not a public sales contact.
@@ -1258,7 +1260,7 @@ function tk_seo_sitemap_maybe_render() {
     }
 
     $request_path = tk_seo_normalize_path((string) wp_parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH));
-    $sitemap_path = tk_seo_normalize_path((string) tk_get_option('seo_sitemap_path', 'sitemap.xml'));
+    $sitemap_path = tk_seo_normalize_path((string) wp_parse_url(tk_general_sitemap_url(), PHP_URL_PATH));
     if ($request_path === '' || $sitemap_path === '' || $request_path !== $sitemap_path) {
         return;
     }
@@ -1266,11 +1268,12 @@ function tk_seo_sitemap_maybe_render() {
     // Building the sitemap walks every public post and term; serve a cached copy that content changes clear.
     $cache_key = tk_seo_sitemap_cache_key();
     $xml = get_transient($cache_key);
-    if (!is_string($xml) || $xml === '') {
+    if (!is_string($xml) || strpos($xml, '<?xml ') !== 0 || strpos($xml, '<url>') === false) {
         $xml = tk_seo_build_sitemap_xml(tk_seo_collect_sitemap_rows());
         set_transient($cache_key, $xml, 6 * HOUR_IN_SECONDS);
     }
 
+    status_header(200);
     header('Content-Type: application/xml; charset=' . get_bloginfo('charset'));
     header('Cache-Control: public, max-age=3600');
     echo $xml;
@@ -1283,7 +1286,7 @@ function tk_seo_sitemap_cache_key(): string {
     foreach (array('seo_sitemap_changefreq', 'seo_sitemap_priority', 'seo_sitemap_exclude_paths', 'seo_sitemap_include_images', 'seo_sitemap_include_taxonomies') as $key) {
         $settings[$key] = tk_get_option($key, '');
     }
-    return 'tk_seo_sitemap_' . md5((string) wp_json_encode(array($settings, home_url('/'), (int) get_option('tk_seo_sitemap_generation', 0))));
+    return 'tk_seo_sitemap_v2_' . md5((string) wp_json_encode(array($settings, home_url('/'), (int) get_option('tk_seo_sitemap_generation', 0))));
 }
 
 function tk_seo_sitemap_flush_cache(): void {
@@ -1301,7 +1304,7 @@ function tk_seo_build_sitemap_xml(array $rows): string {
     $xml .= '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">' . "\n";
     foreach ($rows as $row) {
         $xml .= "<url>";
-        $xml .= '<loc>' . esc_url($row['loc']) . '</loc>';
+        $xml .= '<loc>' . esc_xml(esc_url_raw($row['loc'])) . '</loc>';
         if (!empty($row['lastmod'])) {
             $xml .= '<lastmod>' . esc_html($row['lastmod']) . '</lastmod>';
         }
@@ -1312,7 +1315,7 @@ function tk_seo_build_sitemap_xml(array $rows): string {
             $xml .= '<priority>' . esc_html($row['priority']) . '</priority>';
         }
         if (!empty($row['image'])) {
-            $xml .= '<image:image><image:loc>' . esc_url($row['image']) . '</image:loc></image:image>';
+            $xml .= '<image:image><image:loc>' . esc_xml(esc_url_raw($row['image'])) . '</image:loc></image:image>';
         }
         $xml .= "</url>\n";
     }
@@ -1382,6 +1385,7 @@ function tk_seo_collect_sitemap_rows() {
         $query = new WP_Query(array(
             'post_type' => array_values($post_types),
             'post_status' => 'publish',
+            'has_password' => false,
             'posts_per_page' => 1000,
             'no_found_rows' => false,
             'ignore_sticky_posts' => true,
@@ -1420,6 +1424,7 @@ function tk_seo_collect_sitemap_rows() {
             $query = new WP_Query(array(
                 'post_type' => array_values($post_types),
                 'post_status' => 'publish',
+                'has_password' => false,
                 'posts_per_page' => 1000,
                 'no_found_rows' => false,
                 'ignore_sticky_posts' => true,

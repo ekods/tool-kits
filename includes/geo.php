@@ -8,8 +8,10 @@ if (!function_exists('tk_request_needs_admin_modules') || tk_request_needs_admin
 require_once __DIR__ . '/geo-crawler-fixes.php';
 require_once __DIR__ . '/geo-radar.php';
 require_once __DIR__ . '/geo-ai-catalog.php';
+require_once __DIR__ . '/geo-public.php';
 
 function tk_geo_init() {
+    tk_geo_public_init();
     add_action('wp_ajax_tk_geo_schema_check_url', 'tk_geo_schema_check_url_ajax');
     add_action('admin_enqueue_scripts', 'tk_geo_schema_check_assets');
     add_action('admin_enqueue_scripts', 'tk_geo_faq_editor_assets');
@@ -135,6 +137,8 @@ function tk_geo_generate_custom_jsonld(): array {
     if ($description !== '') {
         $schema['@graph'][0]['description'] = $description;
     }
+    $profiles = (array) tk_get_option('geo_official_profiles', array());
+    if ($profiles) { $schema['@graph'][1]['sameAs'] = $profiles; }
 
     $logo_id = (int) get_theme_mod('custom_logo');
     $logo_url = $logo_id > 0 ? wp_get_attachment_image_url($logo_id, 'full') : '';
@@ -522,6 +526,7 @@ function tk_geo_faq_shortcode($atts = array()): string {
     if (empty($items)) {
         return '';
     }
+    $GLOBALS['tk_geo_faq_rendered'] = true;
     tk_geo_enqueue_faq_styles();
     // The head already prints this FAQ as FAQPage JSON-LD; microdata here would be a second FAQPage.
     $microdata = !tk_geo_enabled();
@@ -769,6 +774,10 @@ function tk_geo_merge_custom_into_graph(array $seo, array $custom, string $curre
         }
         $id = isset($node['@id']) && is_string($node['@id']) ? $node['@id'] : '';
         if ($id !== '' && isset($index[$id])) {
+            $existing = $seo['@graph'][$index[$id]];
+            if (tk_geo_schema_has_type($existing, 'Organization') && isset($node['sameAs']) && !empty($existing['sameAs'])) {
+                $node['sameAs'] = array_values(array_unique(array_merge($existing['sameAs'], (array) $node['sameAs']), SORT_REGULAR));
+            }
             $seo['@graph'][$index[$id]] = array_merge($seo['@graph'][$index[$id]], $node);
             continue;
         }
@@ -999,7 +1008,7 @@ function tk_geo_llms_maybe_render(): void {
         return;
     }
     $path = isset($_SERVER['REQUEST_URI']) ? (string) wp_parse_url((string) $_SERVER['REQUEST_URI'], PHP_URL_PATH) : '';
-    if (untrailingslashit($path) !== '/llms.txt') {
+    if (untrailingslashit($path) !== wp_parse_url(home_url('/llms.txt'), PHP_URL_PATH)) {
         return;
     }
     status_header(200);
@@ -2103,6 +2112,12 @@ function tk_geo_ai_access_clear(): void {
 function tk_geo_save(): void {
     $settings = array();
     tk_require_admin_post('tk_geo_save');
+    if (isset($_POST['tk_geo_public_fields'])) {
+        try { $settings = tk_geo_public_settings(wp_unslash($_POST)); }
+        catch (InvalidArgumentException $error) {
+            wp_die(esc_html($error->getMessage()), 'GEO Setup', array('back_link' => true, 'response' => 400));
+        }
+    }
 
     $catalog_settings = tk_geo_ai_catalog_posted_settings();
     if (is_wp_error($catalog_settings)) { wp_die(esc_html($catalog_settings->get_error_message()), 'Invalid AI Catalog', array('back_link' => true, 'response' => 400)); }

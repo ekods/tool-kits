@@ -3,7 +3,7 @@
 if (!defined('ABSPATH')) { return; }
 
 final class TK_Page_Cache_Runtime {
-    const FORMAT = 1;
+    const FORMAT = 3; // Old entries predate negotiation headers.
     const NONCE = '__TOOL_KITS_CSP_NONCE__';
 
     public static function key(array $server): string {
@@ -60,7 +60,27 @@ final class TK_Page_Cache_Runtime {
         return false;
     }
 
+    /** Wildcards alone never opt browsers or bots into Markdown. */
+    public static function prefers_markdown(string $accept): bool {
+        if (stripos($accept, 'text/markdown') === false) { return false; }
+        $weights = array();
+        foreach (explode(',', strtolower($accept)) as $range) {
+            $parts = array_map('trim', explode(';', $range));
+            $type = array_shift($parts);
+            $q = 1.0;
+            foreach ($parts as $param) {
+                if (preg_match('/^q\s*=\s*(.*)$/', $param, $m)) {
+                    $q = preg_match('/^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/D', $m[1]) ? (float) $m[1] : 0.0;
+                }
+            }
+            $weights[$type] = max($weights[$type] ?? 0, $q);
+        }
+        $md = $weights['text/markdown'] ?? 0;
+        return $md > 0 && $md >= ($weights['text/html'] ?? $weights['text/*'] ?? $weights['*/*'] ?? 0);
+    }
+
     public static function request_allowed(array $config, array $server, array $cookies): bool {
+        if (!empty($config['markdown']) && self::prefers_markdown((string) ($server['HTTP_ACCEPT'] ?? ''))) { return false; }
         if (($server['REQUEST_METHOD'] ?? '') !== 'GET' || empty($server['HTTP_HOST']) || !empty($server['HTTP_AUTHORIZATION'])
             || isset($server['PHP_AUTH_USER']) || !empty($server['HTTP_RANGE'])) { return false; }
         $uri = (string) ($server['REQUEST_URI'] ?? '');
@@ -103,8 +123,16 @@ final class TK_Page_Cache_Runtime {
 
     public static function header_templates(array $headers): array {
         $result = array();
+        // Preserve agent discovery on early hits without replaying arbitrary Link headers.
+        $llms = '<https?://[^\s<>"]+/llms\.txt>; rel="describedby"; type="text/plain"';
+        $markdown = '<https?://[^\s<>"]+>; rel="alternate"; type="text/markdown"';
         $allowed = array('content-type', 'content-security-policy', 'content-security-policy-report-only', 'x-frame-options', 'x-content-type-options', 'x-xss-protection', 'referrer-policy', 'permissions-policy', 'strict-transport-security', 'cross-origin-opener-policy', 'cross-origin-embedder-policy', 'cross-origin-resource-policy', 'x-robots-tag', 'vary');
         foreach ($headers as $line) {
+            if (!is_string($line)) { continue; }
+            if (stripos($line, 'Link: ') === 0 && preg_match("~^Link: (?:$llms(?:, $markdown)?|$markdown)$~iD", $line)) {
+                $result[] = $line;
+                continue;
+            }
             $name = strtolower(trim(explode(':', $line, 2)[0]));
             if ((!in_array($name, $allowed, true) && !preg_match('/^cross-origin-[a-z-]+$/D', $name)) || preg_match('/[\r\n]/', $line)) { continue; }
             if (strpos($name, 'content-security-policy') === 0) {
@@ -131,7 +159,8 @@ final class TK_Page_Cache_Runtime {
         $seen = array();
         foreach (self::header_templates($templates) as $line) {
             $name = strtolower(explode(':', $line, 2)[0]);
-            header(str_replace(self::NONCE, $nonce, $line), !isset($seen[$name]));
+            if (($name === 'link' || $name === 'vary') && in_array($line, headers_list(), true)) { continue; }
+            header(str_replace(self::NONCE, $nonce, $line), !isset($seen[$name]) && $name !== 'link' && $name !== 'vary');
             $seen[$name] = true;
         }
         if (!isset($seen['content-type'])) { header('Content-Type: text/html; charset=UTF-8'); }
@@ -150,7 +179,8 @@ final class TK_Page_Cache_Runtime {
     }
 
     /** A hash binds the two atomic files; purge generations reject old pairs. */
-    public static function read(string $path, int $ttl): ?array {
+    public static function read(string $path, int $ttl, ?string &$failure = null): ?array {
+        $failure = null;
         clearstatcache(true, $path);
         if (!is_file($path) || ($ttl > 0 && time() - (int) @filemtime($path) > $ttl)) { return null; }
         $state = @fopen(dirname($path) . '/.generation', 'r');
@@ -158,12 +188,19 @@ final class TK_Page_Cache_Runtime {
         try {
             $meta = json_decode((string) @file_get_contents($path . '.meta.json'), true);
             list($generation, $woocommerce_generation) = self::generations((string) stream_get_contents($state));
-            if (!is_array($meta) || ($meta['format'] ?? null) !== self::FORMAT || !is_array($meta['headers'] ?? null)
-                || ($meta['generation'] ?? null) !== $generation
+            if (!is_array($meta) || !isset($meta['format']) || !is_array($meta['headers'] ?? null)) {
+                $failure = 'invalid_metadata';
+                return null;
+            }
+            if ($meta['format'] !== self::FORMAT || ($meta['generation'] ?? null) !== $generation
                 || (($meta['woocommerce_independent'] ?? false) !== true
                     && ($meta['woocommerce_generation'] ?? '') !== $woocommerce_generation)) { return null; }
             $html = @file_get_contents($path);
-            if (!is_string($html) || !hash_equals((string) ($meta['sha256'] ?? ''), hash('sha256', $html))) { return null; }
+            if (!is_string($html)) { return null; }
+            if (!is_string($meta['sha256'] ?? null) || !hash_equals($meta['sha256'], hash('sha256', $html))) {
+                $failure = 'sha256_mismatch';
+                return null;
+            }
             return array('html' => $html, 'headers' => $meta['headers']);
         } finally { flock($state, LOCK_UN); fclose($state); }
     }
