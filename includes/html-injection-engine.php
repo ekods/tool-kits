@@ -53,11 +53,19 @@ final class TK_HTML_Injection_Engine {
         $add = function (DOMElement $node, string $rule, string $severity, string $reason, string $host = '', array $meta = array()) use (&$result, $document, $for_cache) {
             $severity = $severity === 'review' ? 'low' : $severity;
             $action = $meta['action'] ?? (in_array($severity, array('critical', 'high'), true) ? 'REPORT' : 'REVIEW');
-            // Cache writes need only the blocking rule. Avoid cloning DOM subtrees or collecting snippets.
+            // Retain location and API names only. Never persist page content in cache alerts.
             if ($for_cache) {
+                if ($rule === 'wordpress_emoji') { $result['wordpress_emoji'] = true; }
                 if ($action !== 'SKIP' && (in_array($severity, array('high', 'critical'), true)
                     || in_array($rule, array('encoded_execution', 'hidden_external_link', 'external_meta_redirect', 'script_redirect'), true))) {
-                    $result['findings'][] = array('rule' => $rule);
+                    $indicators = array();
+                    if ($rule === 'cookie_outbound') {
+                        foreach (array('document.cookie', 'sessionStorage', 'localStorage', 'fetch', 'sendBeacon', 'XMLHttpRequest', '.src') as $api) {
+                            if (strpos($node->textContent, $api) !== false) { $indicators[] = $api; }
+                        }
+                    }
+                    $result['findings'][] = array('rule' => $rule, 'severity' => $severity,
+                        'line' => max(1, $node->getLineNo()), 'element' => strtolower($node->tagName), 'indicators' => $indicators);
                 }
                 return;
             }
@@ -160,6 +168,11 @@ final class TK_HTML_Injection_Engine {
                 $result['resources'] = array_merge($result['resources'], $css['resources']); $result['limited'] = $result['limited'] || $css['limited'];
             }
             if ($tag !== 'script' || !$executable) { continue; }
+            if (!$stored && !$has_events && $depth === 0 && $base_safe && TK_HTML_Injection_Context::core_emoji_loader($node, $origin)) {
+                $add($node, 'wordpress_emoji', 'info', 'WordPress emoji support tests and local emoji script URL verified.', '',
+                    array('rule_id' => 'SAFE_WP_EMOJI_001', 'classification' => 'expected_behavior', 'action' => 'SKIP', 'confidence' => .99));
+                continue;
+            }
             $behavior = TK_HTML_Injection_Context::behavior($node->textContent, $origin, $trusted, $providers);
             $safe_script = !$has_events && ($provider !== '' || $resource === '' && $behavior['provider'] !== '');
             if ($stored) { $add($node, 'stored_script', $safe_script ? 'info' : 'low', $safe_script ? 'Stored script matches an approved integration grammar.' : 'Executable script is stored in database content. Confirm it was intentionally added.', $host, $safe_script ? array('rule_id' => 'SAFE_STORED_INTEGRATION_001', 'classification' => 'recognized_integration', 'action' => 'SKIP', 'confidence' => .98, 'provider' => $provider ?: $behavior['provider']) : array('action' => 'REVIEW')); }

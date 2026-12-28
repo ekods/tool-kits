@@ -125,6 +125,31 @@ final class TK_HTML_Injection_Context {
         return $home && $parts['scheme'] === $home['scheme'] && $parts['host'] === $home['host'] && ($parts['port'] ?? ($parts['scheme'] === 'https' ? 443 : 80)) === ($home['port'] ?? ($home['scheme'] === 'https' ? 443 : 80));
     }
 
+    /** Exact upstream module bodies, without the generated banner WordPress removes before inlining. */
+    public static function core_emoji_loader(DOMElement $node, string $origin): bool {
+        if ($node->getAttribute('type') !== 'module' || $node->hasAttribute('src')) { return false; }
+        $js = trim($node->textContent, " \r\n\t");
+        if (strpos($js, 'wpEmojiSettingsSupports') === false || !in_array(hash('sha256', $js), array(
+            // WordPress/WordPress wp-includes/js/wp-emoji-loader.min.js blobs b0cf072, e11c598, cf51220.
+            '9977ed1f9277236ba9d6a89934bc52a981ff53adbe8d9b77afcd2f2e2df1c1f2',
+            '7ed25174bfc6b6983367b2a13c25482d133ac4c17de6a85fb784add960765ec7',
+            '5fe52da2ac9f39b3bf1b843cfb1127fbd43ea22b35fdc6ed01824b2aa409a18a',
+        ), true)) { return false; }
+
+        // The unmodified loader takes the executable URL from a separate JSON element.
+        $settings = (new DOMXPath($node->ownerDocument))->query('//*[@id="wp-emoji-settings"]');
+        if ($settings->length !== 1) { return false; }
+        $config = $settings->item(0);
+        if ($config->tagName !== 'script' || $config->getAttribute('type') !== 'application/json' || $config->hasAttribute('src')) { return false; }
+        $data = json_decode($config->textContent, true, 8);
+        $source = $data['source'] ?? null;
+        if (!is_array($source) || count($source) !== 1 || !is_string($source['concatemoji'] ?? null)) { return false; }
+        $url = $source['concatemoji'];
+        if (!preg_match('~^https?://[a-z0-9.:-]+/(?:[a-z0-9_-]+/)*wp-includes/js/wp-emoji-release\.min\.js(?:\?ver=[0-9.]+)?$~iD', $url)) { return false; }
+        $parts = self::url($url, $origin);
+        return $parts && self::same_origin($parts, $origin);
+    }
+
     public static function css_destination(string $url, string $origin, array $trusted, array $providers): bool {
         $parts = self::url($url, $origin);
         if (!$parts) { return false; }

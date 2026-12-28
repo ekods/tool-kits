@@ -2,14 +2,19 @@
 if (!defined('ABSPATH')) { exit; }
 
 /** Scan exactly the nonce-free HTML about to be published. Never fetch linked resources. */
-function tk_page_cache_inspect(string $html): ?array {
+function tk_page_cache_inspect(string $html, array &$details = array()): ?array {
+    $details = array();
     try {
         require_once __DIR__ . '/html-injection-engine.php';
         if (!class_exists('DOMDocument')) { return array('incomplete', 'dom_unavailable'); }
         if (strlen($html) > TK_HTML_Injection_Engine::MAX_BYTES) { return array('incomplete', 'size_limit'); }
         $scan = TK_HTML_Injection_Engine::scan($html, home_url('/'), array(), 0, false, null, true);
-        if ($scan['findings']) { return array('injection', $scan['findings'][0]['rule']); }
+        if ($scan['findings']) {
+            $details = $scan['findings'][0];
+            return array('injection', $details['rule']);
+        }
         if ($scan['limited']) { return array('incomplete', 'scan_limit'); }
+        if (!empty($scan['wordpress_emoji'])) { $details['wordpress_emoji'] = true; }
         return null;
     } catch (Throwable $error) {
         return array('incomplete', 'scan_failed');
@@ -25,7 +30,7 @@ function tk_page_cache_event_labels(): array {
 }
 
 /** Keep the request path local. Do not persist query values, HTML, cookies or request headers. */
-function tk_page_cache_record_event(string $type, string $rule): void {
+function tk_page_cache_record_event(string $type, string $rule, array $details = array()): void {
     $label = tk_page_cache_event_labels()[$type];
     $now = time();
     $key = 'tk_page_cache_event_' . $type;
@@ -39,7 +44,7 @@ function tk_page_cache_record_event(string $type, string $rule): void {
     $identity = $file . ':' . $rule;
     if (isset($seen[$identity]) || count($seen) >= ($type === 'incomplete' ? 1 : 50)) { return; }
     $seen[$identity] = true;
-    $event = array('time' => $now, 'file' => $file, 'path' => $path, 'rule' => $rule,
+    $event = array('time' => $now, 'file' => $file, 'path' => $path, 'rule' => $rule, 'details' => $details,
         'reported' => $recent ? $last['reported'] : $now, 'seen' => $seen);
     update_option($key, $event, false);
     tk_security_events_record(array(
@@ -59,8 +64,8 @@ function tk_page_cache_record_event(string $type, string $rule): void {
 }
 
 /** Public requests must still finish normally if WordPress logging or scheduling fails. */
-function tk_page_cache_report(string $type, string $rule): void {
-    try { tk_page_cache_record_event($type, $rule); }
+function tk_page_cache_report(string $type, string $rule, array $details = array()): void {
+    try { tk_page_cache_record_event($type, $rule, $details); }
     catch (Throwable $error) { error_log('Tool Kits page cache: could not record ' . $type . ' (' . $rule . ')'); }
 }
 
@@ -132,6 +137,111 @@ function tk_cache_remove_file(): void {
     exit;
 }
 
+function tk_page_cache_alert_id(array $event): string {
+    return hash('sha256', serialize(array($event['time'], $event['file'], $event['rule'], $event['path'])));
+}
+
+/** Only revisit a public path on this installation. Never accept a URL supplied by the form. */
+function tk_page_cache_review_url(string $path): string {
+    $home = home_url('/');
+    $base = (string) wp_parse_url($home, PHP_URL_PATH);
+    $decoded = rawurldecode($path);
+    if ($path === '' || $path[0] !== '/' || strlen($path) >= 500 || strpos($path, $base) !== 0
+        || preg_match('~[?#\\\\\x00-\x20\x7f%]|//|(?:^|/)\.{1,2}(?:/|$)|(?:^|/)(?:wp-admin|wp-json|wp-includes|wp-content)(?:/|$)|\.php(?:/|$)~i', $decoded)
+        || tk_cache_is_dynamic_path(substr($decoded, strlen(rawurldecode($base))))) { return ''; }
+    return rtrim($home, '/') . '/' . ltrim(substr($path, strlen($base)), '/');
+}
+
+function tk_page_cache_rescan(string $path): array {
+    $url = tk_page_cache_review_url($path);
+    if (!$url) { return array('incomplete', 'invalid_path', array()); }
+    require_once __DIR__ . '/html-injection-engine.php';
+    // An unrecognized query key bypasses both Tool Kits cache readers.
+    $response = wp_safe_remote_get($url . '?tk_cache_review=' . time(), array(
+        'redirection' => 0, 'timeout' => 10, 'sslverify' => true, 'cookies' => array(),
+        'limit_response_size' => TK_HTML_Injection_Engine::MAX_BYTES + 1,
+        'headers' => array('Accept' => 'text/html', 'Cache-Control' => 'no-cache'),
+    ));
+    if (is_wp_error($response)) { return array('incomplete', 'request_failed', array()); }
+    $status = (int) wp_remote_retrieve_response_code($response);
+    if ($status !== 200) { return array('incomplete', 'http_' . $status, array()); }
+    $html = (string) wp_remote_retrieve_body($response);
+    if (strlen($html) > TK_HTML_Injection_Engine::MAX_BYTES) { return array('incomplete', 'size_limit', array()); }
+    if (!preg_match('~^text/html(?:\s*;|$)~i', (string) wp_remote_retrieve_header($response, 'content-type'))
+        || stripos($html, '</html>') === false) { return array('incomplete', 'not_complete_html', array()); }
+    $html = TK_Page_Cache_Runtime::html_nonce($html);
+    if (preg_last_error() !== PREG_NO_ERROR) { return array('incomplete', 'nonce_processing_failed', array()); }
+    $details = array();
+    $problem = tk_page_cache_inspect($html, $details);
+    return array($problem[0] ?? 'passed', $problem[1] ?? '', $details);
+}
+
+function tk_cache_review_alert(): void {
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') { wp_die('POST required.', '', array('response' => 405)); }
+    $type = $_POST['event_type'] ?? '';
+    $operation = $_POST['review'] ?? '';
+    $id = $_POST['alert_id'] ?? '';
+    if (!is_string($type) || !isset(tk_page_cache_event_labels()[$type]) || !is_string($id)
+        || !in_array($operation, array('clear', 'rescan'), true)) { wp_die('Invalid alert.'); }
+    tk_require_admin_post('tk_cache_review_' . $operation . '_' . $type . '_' . $id);
+    $event = get_option('tk_page_cache_event_' . $type, array());
+    $result = 'changed';
+    if (!empty($event['time']) && hash_equals(tk_page_cache_alert_id($event), $id)) {
+        if ($operation === 'clear') {
+            // Keep the event for monitoring and throttling. A later event has its own identity.
+            update_option('tk_page_cache_dismissed_' . $type, $id, false);
+            $result = get_option('tk_page_cache_dismissed_' . $type) === $id ? 'cleared' : 'clear_failed';
+        } else {
+            $report = tk_page_cache_rescan($event['path']);
+            $report['time'] = time();
+            $key = 'tk_cache_review_' . get_current_user_id() . '_' . $id;
+            set_transient($key, $report, 10 * MINUTE_IN_SECONDS);
+            $result = get_transient($key) === $report ? 'reviewed' : 'review_failed';
+        }
+    }
+    wp_safe_redirect(tk_admin_url('tool-kits-cache') . '&tk_file=' . $result . '#page');
+    exit;
+}
+
+function tk_page_cache_detail_text(array $details): string {
+    if (!empty($details['wordpress_emoji'])) { return 'Verified the WordPress emoji loader and local script URL.'; }
+    if (empty($details['line'])) { return ''; }
+    $text = sprintf('HTML line %d · %s · %s', $details['line'], $details['element'], $details['severity']);
+    if (!empty($details['indicators'])) { $text .= ' · ' . implode(', ', $details['indicators']); }
+    return $text;
+}
+
+function tk_page_cache_review_controls(string $type, array $event, string $id): void {
+    $report = get_transient('tk_cache_review_' . get_current_user_id() . '_' . $id);
+    if ($report) {
+        $message = $report[0] === 'passed' ? 'No blocking HTML pattern found.' :
+            ($report[0] === 'injection' ? 'Cache write would be blocked. ' : 'Rescan incomplete. ') . $report[1];
+        echo '<p role="status"><strong>URL rescan · ' . esc_html(gmdate('Y-m-d H:i:s', $report['time'])) . ' UTC</strong><br>'
+            . esc_html(trim($message . ' ' . tk_page_cache_detail_text($report[2]))) . '</p>';
+    }
+    $detail = tk_page_cache_detail_text($event['details'] ?? array());
+    ?>
+    <details style="margin-bottom:10px">
+        <summary style="cursor:pointer"><strong>View Details</strong></summary>
+        <p><?php echo esc_html($detail ?: 'No HTML location was saved for this event. Rescan the URL to check the current response.'); ?></p>
+        <?php if ($event['rule'] === 'cookie_outbound') : ?>
+            <p>A script combines access to browser storage or form data with a network operation. This alert alone cannot confirm that data was sent.</p>
+        <?php endif; ?>
+        <p class="description">Rescan checks the current public HTML without cookies or the original query string. It does not execute scripts or check the old file.</p>
+    </details>
+    <?php foreach (array('rescan' => 'Rescan URL', 'clear' => 'Clear Alert') as $op => $caption) : ?>
+        <form method="post" style="display:inline-block;margin:0 6px 8px 0" action="<?php echo esc_url(admin_url('admin-post.php')); ?>"
+            <?php if ($op === 'clear') : ?>data-confirm="Clear this alert from Page Cache for all administrators? Files and security history will be kept."<?php endif; ?>>
+            <?php wp_nonce_field('tk_cache_review_' . $op . '_' . $type . '_' . $id, '_tk_nonce', false); ?>
+            <input type="hidden" name="action" value="tk_cache_review_alert">
+            <input type="hidden" name="event_type" value="<?php echo esc_attr($type); ?>">
+            <input type="hidden" name="alert_id" value="<?php echo esc_attr($id); ?>">
+            <input type="hidden" name="review" value="<?php echo esc_attr($op); ?>">
+            <button type="submit" class="button button-secondary button-small"<?php if ($op === 'rescan' && !tk_page_cache_review_url($event['path'])) { echo ' disabled'; } ?>><?php echo esc_html($caption); ?></button>
+        </form>
+    <?php endforeach;
+}
+
 function tk_page_cache_security_status(): void {
     $messages = array(
         'removed' => array('Cache entry removed. The original page and alert history are unchanged.', 'success'),
@@ -140,6 +250,9 @@ function tk_page_cache_security_status(): void {
         'busy' => array('Could not lock the cache entry. Try again after the page finishes rendering.', 'warning'),
         'changed' => array('The cache entry changed. Review the current file before removing it.', 'warning'),
         'failed' => array('Could not remove the entire cache entry. Check the cache directory permissions.', 'error'),
+        'cleared' => array('Alert cleared from Page Cache. Files and security history are unchanged.', 'success'),
+        'clear_failed' => array('Could not clear the alert. Please retry.', 'error'),
+        'review_failed' => array('Could not save the rescan result. Check the timestamp before retrying.', 'error'),
     );
     $result = $_GET['tk_file'] ?? '';
     if (is_string($result) && isset($messages[$result])) { tk_notice(...$messages[$result]); }
@@ -147,9 +260,12 @@ function tk_page_cache_security_status(): void {
     foreach (tk_page_cache_event_labels() as $type => $label) {
         $event = get_option('tk_page_cache_event_' . $type, array());
         if (empty($event['time'])) { continue; }
+        $id = tk_page_cache_alert_id($event);
+        if (get_option('tk_page_cache_dismissed_' . $type) === $id) { continue; }
         echo '<p><strong>' . esc_html($label) . '</strong><br>'
             . esc_html(gmdate('Y-m-d H:i:s', $event['time']) . ' UTC · ' . $event['rule'])
             . '<br><code>' . esc_html($event['path']) . '</code> · <code>' . esc_html($event['file']) . '</code></p>';
+        tk_page_cache_review_controls($type, $event, $id);
         $target = tk_page_cache_event_file($event);
         if ($target['status'] !== 'ready') {
             $reason = $target['status'] === 'missing' ? 'No cache file on disk. This alert is kept for review.' : 'Cache path could not be verified.';

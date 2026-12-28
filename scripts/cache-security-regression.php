@@ -14,6 +14,19 @@ function check_inspection(string $body, ?array $expected): void {
 check_inspection('<a href="javascript:void(0)">Menu</a><script src="https://www.googletagmanager.com/gtag/js?id=G-ABC"></script>', null);
 check_inspection('<script type="application/ld+json">{"description":"eval(location.hash)"}</script>', null);
 check_inspection('<script>window.siteReady = true;</script><a href="/news/">News</a>', null);
+$emoji_settings = '<script id="wp-emoji-settings" type="application/json">{"source":{"concatemoji":"https://site.example/wp-includes/js/wp-emoji-release.min.js"}}</script>';
+check_inspection($emoji_settings . '<script type="module">const key="wpEmojiSettingsSupports"; fetch("/test?data="+document.cookie);</script>', ['injection', 'cookie_outbound']);
+// Optional local replay against a WordPress installation. Never execute the supplied JavaScript.
+if (getenv('TK_WP_EMOJI_LOADER')) {
+    $loader = trim(file_get_contents(getenv('TK_WP_EMOJI_LOADER')));
+    $loader = preg_replace('~^/\\*![^*]*\\*/\\s*~', '', $loader);
+    $module = '<script type="module">' . $loader . '</script>';
+    check_inspection($emoji_settings . $module, null);
+    foreach (array($emoji_settings . $emoji_settings, '', str_replace('site.example', 'other.invalid', $emoji_settings)) as $invalid) {
+        check_inspection($invalid . $module, ['injection', 'cookie_outbound']);
+    }
+    check_inspection($emoji_settings . $module . '<script>fetch("/test?data="+document.cookie);</script>', ['injection', 'cookie_outbound']);
+}
 check_inspection('<img src="data:image/svg+xml,%3Csvg%2F%3E" alt="">', null);
 check_inspection('<iframe src="data:image/svg+xml,%3Csvg%2F%3E"></iframe>', ['injection', 'active_data_url']);
 check_inspection('<a href="javascript:void(0);showPanel()">Link</a>', ['injection', 'executable_url']);

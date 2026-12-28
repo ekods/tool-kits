@@ -11,6 +11,7 @@ function tk_cache_init() {
     add_action('admin_post_tk_cache_save', 'tk_cache_save');
     add_action('admin_post_tk_cache_purge', 'tk_cache_purge');
     add_action('admin_post_tk_cache_remove_file', 'tk_cache_remove_file');
+    add_action('admin_post_tk_cache_review_alert', 'tk_cache_review_alert');
     add_action('admin_post_tk_cache_preload', 'tk_cache_preload');
     add_action('admin_post_tk_cache_refresh_detection', 'tk_cache_refresh_detection');
     add_action('admin_post_tk_cache_object_flush', 'tk_cache_object_flush');
@@ -630,14 +631,15 @@ function tk_page_cache_callback($html, $phase = PHP_OUTPUT_HANDLER_FINAL) {
         $stored_html = TK_Page_Cache_Runtime::html_nonce($html);
         // On a PCRE failure (backtrack/JIT limit on a large page) html_nonce returns the page with this
         // visitor's nonce still in it; storing that would break CSP for every later visitor.
+        $details = array();
         $problem = preg_last_error() !== PREG_NO_ERROR
             ? array('incomplete', 'nonce_processing_failed')
-            : tk_page_cache_inspect($stored_html);
+            : tk_page_cache_inspect($stored_html, $details);
         if ($problem !== null) {
             tk_page_cache_discard($tk_page_cache_writer['path']);
             header('Cache-Control: private, no-store');
             header('X-Tool-Kits-Cache: BYPASS');
-            tk_page_cache_report($problem[0], $problem[1]);
+            tk_page_cache_report($problem[0], $problem[1], $details);
             return $html;
         }
         $state = $tk_page_cache_writer['state'];
@@ -927,6 +929,9 @@ function tk_page_cache_should_ignore_option_change(string $option): bool {
         'tk_page_cache_event_injection',
         'tk_page_cache_event_integrity',
         'tk_page_cache_event_incomplete',
+        'tk_page_cache_dismissed_injection',
+        'tk_page_cache_dismissed_integrity',
+        'tk_page_cache_dismissed_incomplete',
     );
 
     if (in_array($option, $ignored, true)) {

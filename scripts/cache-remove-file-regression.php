@@ -14,12 +14,25 @@ function removal_form(): string {
     tk_page_cache_security_status();
     return ob_get_clean();
 }
-function removal_request(): array {
+function removal_request(string $operation = 'remove'): array {
     $html = removal_form();
-    check(strpos($html, 'data-confirm=') !== false && strpos($html, '>Remove File</button>') !== false, 'Missing confirmation');
-    preg_match_all('/name="([^"]+)" value="([^"]*)"/', $html, $fields);
-    return array_combine($fields[1], $fields[2]);
+    preg_match_all('~<form\b.*?</form>~s', $html, $forms);
+    foreach ($forms[0] as $form) {
+        preg_match_all('/name="([^"]+)" value="([^"]*)"/', $form, $fields);
+        $data = array_combine($fields[1], $fields[2]);
+        if (($data['review'] ?? 'remove') !== $operation) { continue; }
+        check($operation === 'rescan' || strpos($form, 'data-confirm=') !== false, 'Missing confirmation');
+        return $data;
+    }
+    throw new RuntimeException('Missing action: ' . $operation);
 }
+function wp_safe_remote_get($url, $args) {
+    $GLOBALS['request'] = array($url, $args);
+    return $GLOBALS['response'];
+}
+function wp_remote_retrieve_response_code($response) { return $response['status']; }
+function wp_remote_retrieve_header($response, $name) { return $response['mime']; }
+function wp_remote_retrieve_body($response) { return $response['body']; }
 function removal_redirect(string $status): void {
     $result = wp_stub_catch('tk_cache_remove_file');
     check($result instanceof WpStubRedirect && strpos($result->location, '&tk_file=' . $status . '#page') !== false, 'Expected ' . $status);
@@ -72,7 +85,44 @@ try {
     symlink($outside, $path);
     removal_redirect('unsafe');
     check(is_link($path) && file_get_contents($outside) === 'other site', 'Symlink followed');
-    wp_stub_done('single cache file removal, access control, stale forms and site isolation');
+    unlink($path);
+    update_option($key, $event);
+    check(strpos(removal_form(), 'View Details') !== false, 'Legacy event details missing');
+    foreach (array('//other.test/', '/%2Fother.test/', '/wp-admin/', '/%2e%2e/x', '/wp-json/users', '/index.php', '/x?q=1', '/cart/', '/'.str_repeat('a',500)) as $bad) {
+        check(tk_page_cache_rescan($bad)[1] === 'invalid_path' && !isset($request), 'Unexpected HTTP request');
+    }
+    $_POST = removal_request('rescan');
+    $_POST['url'] = 'https://other.test';
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    check(wp_stub_catch('tk_cache_review_alert') instanceof WpStubDie, 'GET rescan accepted');
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+    $response = array('status' => 200, 'mime' => 'text/html', 'body' => '<html><script>fetch("/private?token=secret"+document.cookie)</script></html>');
+    check(wp_stub_catch('tk_cache_review_alert') instanceof WpStubRedirect, 'Rescan failed');
+    check(strpos($request[0], 'https://site.example/example/?tk_cache_review=') === 0 && !$request[1]['cookies'] && !$request[1]['redirection'], 'Untrusted rescan destination');
+    check(strpos(removal_form(), 'Cache write would be blocked') !== false && strpos(removal_form(), 'document.cookie') !== false && strpos(serialize($GLOBALS['wp_stub']['transients']), 'secret') === false, 'Bad evidence or raw HTML persisted');
+    $response['body'] = '<html><body>ok</body></html>';
+    wp_stub_catch('tk_cache_review_alert');
+    check(strpos(removal_form(), 'No blocking HTML pattern') !== false, 'Rescan not refreshed');
+    $response['status'] = 302;
+    check(tk_page_cache_rescan('/example/')[0] === 'incomplete', 'Redirect reported as clean');
+    $response['status'] = 200;
+    $response['body'] = '<html>partial';
+    check(tk_page_cache_rescan('/example/')[0] === 'incomplete', 'Incomplete page reported as clean');
+    $_POST['review'] = 'clear';
+    check(wp_stub_catch('tk_cache_review_alert') instanceof WpStubDie, 'Rescan nonce allowed clear');
+    $_POST = removal_request('clear');
+    file_put_contents($path, 'keep');
+    $GLOBALS['wp_stub']['user']['logged_in'] = false;
+    check(wp_stub_catch('tk_cache_review_alert') instanceof WpStubDie, 'Unauthorized clear');
+    $GLOBALS['wp_stub']['user']['logged_in'] = true;
+    wp_stub_catch('tk_cache_review_alert');
+    check(strpos(removal_form(), 'cookie_outbound') === false && get_option($key) === $event && is_file($path), 'Dismiss changed history or file');
+    check(tk_page_cache_security_summary()['injection_at'] === $event['time'], 'Monitoring lost detection time');
+    $event['time']++;
+    update_option($key, $event);
+    wp_stub_catch('tk_cache_review_alert');
+    check(strpos(removal_form(), 'cookie_outbound') !== false, 'Old form hid later detection');
+    wp_stub_done('single cache file removal, review actions, access control, stale forms and site isolation');
 } finally {
     foreach (array($path, $meta, $dir . '/.writer-aa', $other, $outside) as $item) {
         if (is_file($item) || is_link($item)) { unlink($item); }

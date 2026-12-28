@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.9.23
+Stable tag: 2.9.24
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -87,6 +87,11 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.24 =
+- Recognize verified WordPress emoji loaders with local script URLs. Modified loaders, missing or ambiguous settings and other scripts still receive normal inspection.
+- In Cache > Page Cache, open View Details to review an alert or use Rescan URL to check the current public HTML. Results are visible to the requesting administrator for ten minutes. Scans do not follow redirects, send login cookies or run JavaScript.
+- Clear Alert hides the selected event from the panel for all administrators. It keeps the file, security history, monitoring timestamps and notification limits. New events remain visible.
 
 = 2.9.23 =
 - In Cache > Page Cache, use Remove File on a security alert to delete the current HTML cache entry and its metadata. The original page, other cache entries and alert history stay intact.
