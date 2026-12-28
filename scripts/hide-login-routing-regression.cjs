@@ -39,7 +39,7 @@ echo '<html><head>'; fixture_run('login_head'); echo '</head><body><form action=
         }
         assert.ok(ready, logs);
         for (const agent of ['Mozilla/5.0', 'Googlebot', 'Security scanner']) {
-            for (const route of ['/wp-login.php', '/wp-login.php?action=register', '/wp-admin/', '/wp-admin/admin.php', '/login', '/login.php', '/subsite/wp-login.php', '/subsite/wp-admin/', '/subsite/login']) {
+            for (const route of ['/wp-login.php', '/wp-login.php?action=register', '/wp-admin/admin.php', '/admin/private', '/login', '/login.php', '/subsite/wp-login.php', '/subsite/wp-admin/edit.php', '/subsite/login']) {
                 const response = await fetch(origin + route, {redirect: 'manual', headers: {'User-Agent': agent}});
                 assert.equal(response.status, 404, agent + ' ' + route);
                 assert.equal(response.headers.get('location'), null, 'Hidden entry redirected');
@@ -47,7 +47,24 @@ echo '<html><head>'; fixture_run('login_head'); echo '</head><body><form action=
                 assert.doesNotMatch(await response.text(), /staff-door-7b9c/);
             }
         }
-        for (const route of ['/wp-login.php', '/login', '/subsite/wp-login.php']) {
+        for (const base of ['', '/subsite']) {
+            for (const route of ['/admin', '/admin/', '/wp-admin', '/wp-admin/']) {
+                const url = origin + base + route;
+                for (const method of ['GET', 'HEAD']) {
+                    const response = await fetch(url + '?redirect_to=https://other.example/', {method, redirect: 'manual'});
+                    assert.equal(response.status, 302, method + ' ' + url);
+                    assert.equal(response.headers.get('location'), origin + base + '/');
+                    assert.match(response.headers.get('cache-control') || '', /no-store/);
+                    assert.equal(response.headers.get('x-fixture-lock'), null);
+                    assert.doesNotMatch(await response.text(), /staff-door-7b9c/);
+                }
+                for (const headers of [{'X-Fixture-Role': 'staff'}, {'X-Fixture-Hide-Login': '0'}]) {
+                    const response = await fetch(url, {redirect: 'manual', headers});
+                    assert.equal(response.status, 200, 'WordPress should handle ' + url);
+                }
+            }
+        }
+        for (const route of ['/admin', '/wp-login.php', '/login', '/subsite/wp-login.php']) {
             const response = await fetch(origin + route, {method: 'POST', redirect: 'manual', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: 'log=scanner&pwd=invalid'});
             assert.equal(response.status, 404, 'Credential probe ' + route);
             assert.equal(response.headers.get('location'), null);
@@ -71,7 +88,7 @@ echo '<html><head>'; fixture_run('login_head'); echo '</head><body><form action=
         assert.equal(strict.headers.get('referrer-policy'), 'strict-origin');
         assert.match(await strict.text(), /name="referrer" content="strict-origin"/);
         for (const role of ['', 'customer']) {
-            for (const route of ['/', '/admissions', '/my-account/', '/my-account/lost-password/', '/checkout/', '/wp-admin/admin-ajax.php', '/wp-admin/admin-post.php']) {
+            for (const route of ['/', '/admissions', '/author/admin/', '/my-account/', '/my-account/lost-password/', '/checkout/', '/wp-admin/admin-ajax.php', '/wp-admin/admin-post.php']) {
                 const response = await fetch(origin + route, {headers: {'X-Fixture-Role': role}});
                 assert.equal(response.status, 200, role + ' ' + route);
                 assert.equal(response.headers.get('x-robots-tag'), null, 'Noindex leaked to content');
@@ -91,7 +108,7 @@ echo '<html><head>'; fixture_run('login_head'); echo '</head><body><form action=
         const disabled = await fetch(origin + '/wp-login.php', {headers: {'X-Fixture-Hide-Login': '0'}});
         assert.equal(disabled.status, 200);
         assert.equal(disabled.headers.get('x-robots-tag'), null);
-        console.log('PASS: 404/no redirect disclosure, custom-login noindex/no-store/referrer, GET/HEAD/POST/reset paths, public/customer URLs, AJAX/admin-post, signed logout, disabled mode and subdirectories (isolated WordPress/WooCommerce fixtures)');
+        console.log('PASS: guest admin roots redirect home, private paths stay hidden, custom login, POST locks, customer URLs, AJAX/admin-post, signed logout, staff, disabled mode and subdirectories');
     } finally {
         if (server && server.pid && server.exitCode === null) {
             await new Promise(resolve => { server.once('exit', resolve); server.kill(); });

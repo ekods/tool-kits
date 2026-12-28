@@ -12,6 +12,7 @@ function tk_get_option($key, $default = null) { return $GLOBALS['options'][$key]
 function tk_sanitize_slug($slug) { return preg_replace('/[^a-z0-9-]/', '', strtolower($slug)) ?: 'secure-login'; }
 function wp_parse_url($url, $component = -1) { return parse_url($url, $component); }
 function home_url($path = '/') { return 'http://' . $_SERVER['HTTP_HOST'] . $GLOBALS['fixture_base'] . '/' . ltrim($path, '/'); }
+function admin_url() { return home_url('/wp-admin/'); }
 function is_user_logged_in() { return $GLOBALS['fixture_role'] !== ''; }
 function current_user_can($capability) { return $GLOBALS['fixture_role'] === 'staff'; }
 function is_admin() { return preg_match('#/wp-admin(?:/|$)#', parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH)) === 1; }
@@ -28,7 +29,7 @@ function wp_verify_nonce($nonce, $action) { return $nonce === 'valid' && $action
 function nocache_headers() { header('Cache-Control: no-store, no-cache, must-revalidate'); }
 function status_header($code) { http_response_code($code); }
 function wp_redirect($url) { header('Location: ' . $url, true, 302); }
-function wp_safe_redirect($url) { wp_redirect($url); }
+function wp_safe_redirect($url, $status = 302) { header('Location: ' . $url, true, $status); return true; }
 function add_rewrite_rule(...$args) {}
 function add_action($hook, $callback, $priority = 10, ...$args) { $GLOBALS['hooks'][$hook][$priority][] = $callback; }
 function add_filter(...$args) {}

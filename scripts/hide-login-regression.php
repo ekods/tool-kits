@@ -8,6 +8,7 @@ function tk_get_option($key, $default = null) { return $GLOBALS['options'][$key]
 function tk_sanitize_slug($slug) { return preg_replace('/[^a-z0-9-]/', '', strtolower($slug)) ?: 'secure-login'; }
 function wp_parse_url($url, $component = -1) { return parse_url($url, $component); }
 function home_url($path = '/') { return 'https://example.test' . $GLOBALS['base'] . '/' . ltrim($path, '/'); }
+function admin_url() { return 'https://example.test/core/wp-admin/'; }
 function is_user_logged_in() { return $GLOBALS['logged_in']; }
 function current_user_can($capability) { return $GLOBALS['staff']; }
 function is_admin() { return false; }
@@ -54,6 +55,10 @@ hide_check(in_array('/staff-door-7b9c/', $patterns, true) || in_array('/staff-do
 hide_check(!TK_Page_Cache_Runtime::request_allowed(array('dynamic_paths' => $patterns), array('REQUEST_METHOD' => 'GET', 'HTTP_HOST' => 'example.test', 'REQUEST_URI' => '/staff-door-7b9c/'), array()), 'Early cache accepted a private login request');
 $base = '/subsite'; $_SERVER['REQUEST_URI'] = '/subsite/staff-door-7b9c/';
 hide_check(tk_hide_login_is_slug_path('/subsite/staff-door-7b9c/'), 'Subdirectory login is not recognised');
+foreach (array('/subsite/admin', '/subsite/wp-admin/', '/core/wp-admin/') as $entry) {
+    hide_check(tk_cache_is_dynamic_path($entry), 'Page Cache must bypass ' . $entry);
+}
+hide_check(!tk_cache_is_dynamic_path('/subsite/admissions'), 'Unrelated pages should remain cacheable');
 hide_check(tk_hide_login_filter_login_url(home_url('/wp-login.php'), '', false) === home_url('/staff-door-7b9c/'), 'Subdirectory login target is wrong');
 hide_check(in_array('/subsite/staff-door-7b9c/', tk_cache_dynamic_path_patterns(), true) || in_array('/subsite/staff-door-7b9c', tk_cache_dynamic_path_patterns(), true), 'Subdirectory login is cacheable');
 hide_check(!tk_hide_login_is_slug_path('/subsite/my-account/'), 'Customer account matched the secret route');

@@ -259,14 +259,27 @@ function tk_hide_login_referrer_policy(): string {
         ? 'strict-origin' : 'no-referrer';
 }
 
+function tk_hide_login_admin_paths(): array {
+    $base = rtrim((string) wp_parse_url(home_url('/'), PHP_URL_PATH), '/');
+    // WordPress core may live in a different directory from the public site.
+    return array($base . '/admin', $base . '/wp-admin', rtrim((string) wp_parse_url(admin_url(), PHP_URL_PATH), '/'));
+}
+
 function tk_hide_login_prepare_request(): void {
     if (!tk_get_option('hide_login_enabled')) return;
+    $path = (string) wp_parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH);
+    $private_login = tk_hide_login_is_slug_path($path);
     if (!is_user_logged_in()) {
         // Core's /login and /login.php shorthand redirects otherwise disclose the custom slug.
         remove_action('template_redirect', 'wp_redirect_admin_locations', 1000);
+        // Handle visits before the /admin honey trap and core auth_redirect(). Keep POST lockouts intact.
+        if (!$private_login && in_array($_SERVER['REQUEST_METHOD'] ?? '', array('GET', 'HEAD'), true)
+            && in_array(basename($path), array('admin', 'wp-admin'), true)
+            && in_array(rtrim($path, '/'), tk_hide_login_admin_paths(), true)) {
+            tk_hide_login_deny_direct_request('direct_wp_admin_blocked', true);
+        }
     }
-    $path = (string) wp_parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH);
-    if (!tk_hide_login_is_slug_path($path)) return;
+    if (!$private_login) return;
     if (!defined('DONOTCACHEPAGE')) { define('DONOTCACHEPAGE', true); }
     if (!headers_sent()) {
         nocache_headers();
@@ -488,7 +501,7 @@ function tk_hide_login_block_login() {
     tk_hide_login_deny_direct_request();
 }
 
-function tk_hide_login_deny_direct_request(string $reason = 'direct_wp_login_blocked') {
+function tk_hide_login_deny_direct_request(string $reason = 'direct_wp_login_blocked', bool $redirect_home = false) {
     if (function_exists('tk_security_events_record')) {
         tk_security_events_record(array(
             'event_type' => 'blocked',
@@ -504,6 +517,9 @@ function tk_hide_login_deny_direct_request(string $reason = 'direct_wp_login_blo
     if (!headers_sent()) {
         nocache_headers();
         header('X-Robots-Tag: noindex, nofollow, noarchive');
+        if ($redirect_home && wp_safe_redirect(home_url('/'), 302)) {
+            exit;
+        }
         header('Content-Type: text/plain; charset=UTF-8');
     }
     status_header(404);
@@ -574,7 +590,7 @@ function tk_hide_login_save() {
 
     if ($old_enabled !== $new_enabled || $old_slug !== $new_slug) {
         tk_invalidate_all_user_sessions();
-        // The current admin is logged out too, and wp-admin now answers 404 to anonymous visitors.
+        // The current admin is logged out too, so send them straight to the login URL.
         $login_url = ($new_enabled === 1 && $new_slug !== '') ? tk_hide_login_custom_url() : home_url('/wp-login.php');
         wp_redirect(add_query_arg(array('redirect_to' => rawurlencode($settings_url)), $login_url));
         exit;
@@ -608,7 +624,7 @@ function tk_render_hide_login_panel() {
     ?>
     <div class="tk-card">
         <h2>Hide Login</h2>
-        <p>This module replaces the login URL with a custom slug and blocks direct hits to <code>wp-login.php</code>.</p>
+        <p>This module replaces the login URL with a custom slug and blocks direct hits to <code>wp-login.php</code>. Visitors who are signed out go to the homepage when they visit <code>/admin</code> or <code>/wp-admin</code>.</p>
         <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
             <?php tk_nonce_field('tk_hide_login_save'); ?>
             <input type="hidden" name="action" value="tk_hide_login_save">

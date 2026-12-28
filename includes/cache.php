@@ -387,7 +387,7 @@ function tk_cache_dynamic_path_patterns(): array {
     }
 
     if (tk_get_option('hide_login_enabled', 0) && function_exists('tk_hide_login_slug_path')) {
-        $patterns = array_merge($patterns, tk_hide_login_slug_path());
+        $patterns = array_merge($patterns, tk_hide_login_slug_path(), tk_hide_login_admin_paths());
     }
 
     return array_values(array_unique(array_filter($patterns, 'strlen')));
