@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.9.22
+Stable tag: 2.9.23
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -87,6 +87,10 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.23 =
+- In Cache > Page Cache, use Remove File on a security alert to delete the current HTML cache entry and its metadata. The original page, other cache entries and alert history stay intact.
+- The button is disabled when no file remains. If the entry is busy or has changed since the alert was displayed, review it again before retrying.
 
 = 2.9.22 =
 - GEO Audit > AI Access checks the public homepage description, Organization profiles, FAQ schema and robots.txt Content-Signal. Run the review again after saving changes.

@@ -2,6 +2,7 @@
 // Each case runs in its own process so PHP mocks and browser state stay isolated.
 const { spawnSync } = require('node:child_process');
 const cases = [
+  { "name": "cache-remove-file", "runtime": "php", "source": ["<?php", "require __DIR__ . '/cache-remove-file-regression.php';"] },
   { "name": "cache-security", "runtime": "php", "source": ["<?php", "require __DIR__ . '/cache-security-regression.php';"] },
   { "name": "geo-public", "runtime": "php", "source": ["<?php", "require __DIR__ . '/geo-public-regression.php';"] },
   { "name": "hide-login-defaults", "runtime": "php", "source": ["<?php", "require __DIR__ . '/hide-login-defaults-regression.php';"] },

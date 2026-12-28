@@ -10,6 +10,7 @@ function tk_cache_init() {
 
     add_action('admin_post_tk_cache_save', 'tk_cache_save');
     add_action('admin_post_tk_cache_purge', 'tk_cache_purge');
+    add_action('admin_post_tk_cache_remove_file', 'tk_cache_remove_file');
     add_action('admin_post_tk_cache_preload', 'tk_cache_preload');
     add_action('admin_post_tk_cache_refresh_detection', 'tk_cache_refresh_detection');
     add_action('admin_post_tk_cache_object_flush', 'tk_cache_object_flush');
@@ -561,9 +562,8 @@ function tk_page_cache_acquire_writer(): bool {
     if (!empty($tk_page_cache_writer)) { return $tk_page_cache_writer['path'] === $path; }
     $dir = tk_page_cache_dir();
     if (!is_dir($dir) && !wp_mkdir_p($dir)) { return false; }
-    $lock = @fopen($dir . '/.writer-' . substr(tk_page_cache_key(), 0, 2), 'c');
+    $lock = tk_page_cache_writer_lock($path);
     if (!$lock) { return false; }
-    if (!flock($lock, LOCK_EX | LOCK_NB)) { fclose($lock); return false; }
     $state = @fopen($dir . '/.generation', 'c+');
     if (!$state) { fclose($lock); return false; }
     if (!flock($state, LOCK_SH)) { fclose($state); fclose($lock); return false; }
@@ -574,6 +574,16 @@ function tk_page_cache_acquire_writer(): bool {
         'woocommerce_generation' => $woocommerce_generation, 'woocommerce_independent' => tk_page_cache_woocommerce_can_preserve(),
     );
     return true;
+}
+
+// Both publication and single-file removal must use the same lock shard.
+function tk_page_cache_writer_lock(string $path) {
+    $file = dirname($path) . '/.writer-' . substr(basename($path), 0, 2);
+    if (is_link($file)) { return false; }
+    $lock = @fopen($file, 'c');
+    if (!$lock) { return false; }
+    if (!flock($lock, LOCK_EX | LOCK_NB)) { fclose($lock); return false; }
+    return $lock;
 }
 
 function tk_page_cache_release_writer(): void {
@@ -1460,8 +1470,8 @@ function tk_render_cache_page() {
                         </div>
                     </div>
 
+                    <?php tk_page_cache_security_status(); ?>
                     <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
-                        <?php tk_page_cache_security_status(); ?>
                         <?php tk_nonce_field('tk_cache_save'); ?>
                         <input type="hidden" name="action" value="tk_cache_save">
                         
