@@ -24,6 +24,7 @@ function tk_share_selected_post_types(): array {
 function tk_share_enqueue(): void {
     if (is_singular(tk_share_selected_post_types())) {
         wp_enqueue_style('tk-share-buttons', TK_URL . 'assets/share-buttons.css', array(), tk_asset_version('assets/share-buttons.css'));
+        wp_enqueue_script('tk-share-buttons', TK_URL . 'assets/share-buttons.js', array(), tk_asset_version('assets/share-buttons.js'), true);
     }
 }
 
@@ -52,7 +53,7 @@ function tk_share_html(string $url, string $title): string {
     foreach ($links as $service => $link) {
         $icon = function_exists('block_core_social_link_get_icon') ? block_core_social_link_get_icon($service) : '';
         $target = $service === 'mail' ? '' : ' target="_blank" rel="nofollow noopener noreferrer"';
-        $items .= '<li><a href="' . esc_url($link[1]) . '"' . $target . '>' . $icon . '<span>' . esc_html($link[0]) . '</span></a></li>';
+        $items .= '<li><a class="tk-share-' . $service . '" href="' . esc_url($link[1]) . '" title="' . esc_attr($link[0]) . '" aria-label="' . esc_attr($link[0]) . '"' . $target . '>' . $icon . '</a></li>';
     }
     $label = __('Share', 'tool-kits');
     return '<nav class="tk-share" aria-label="' . esc_attr($label) . '"><span class="tk-share-label">' . esc_html($label) . '</span><ul>' . $items . '</ul></nav>';

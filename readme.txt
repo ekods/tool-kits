@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.9.26
+Stable tag: 2.9.27
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -87,6 +87,11 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.27 =
+- Share Buttons are now round, icon-only buttons in each service's color. Each keeps its service name as a tooltip and for screen readers.
+- Share links open in a small centered window through one local script. Without JavaScript, or if the popup is blocked, they open in a new tab. Email still opens the mail app.
+- Stop theme list styles from overlapping the icons or removing the space between buttons.
 
 = 2.9.26 =
 - Add Share Buttons in General > Share Buttons. Choose the post types, including custom post types, that show WhatsApp, Facebook, X, LinkedIn, Telegram and Email links after the content on single pages. The buttons use no JavaScript or third-party scripts and stay off until a post type is selected.

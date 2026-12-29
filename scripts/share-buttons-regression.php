@@ -30,6 +30,7 @@ function esc_url($value) { return esc_html($value); }
 function __($value, $domain) { return $value; }
 function tk_asset_version($path) { return '1'; }
 function wp_enqueue_style($handle, ...$args) { $GLOBALS['styles'][] = $handle; }
+function wp_enqueue_script($handle, ...$args) { $GLOBALS['styles'][] = $handle . '-js'; }
 function share_check($ok, $message) { if (!$ok) { throw new RuntimeException($message); } }
 require dirname(__DIR__) . '/includes/share-buttons.php';
 
@@ -46,8 +47,9 @@ foreach (array('post', 'ruang_pamer') as $type) {
 }
 share_check(strpos($html, 'u=https%3A%2F%2Fexample.test%2Fa%2F%3Fx%3D1%26y%3D2"') !== false, 'URL is not encoded');
 share_check(strpos($html, 'text=Seni%20%26%20%22Rupa%22%2050%25') !== false, 'Title is not decoded, stripped and encoded');
-share_check(stripos($html, '<script') === false, 'Buttons must not need a script');
-tk_share_enqueue(); share_check($styles === array('tk-share-buttons'), 'Stylesheet missing');
+share_check(substr_count($html, 'aria-label="') === 7 && strpos($html, '<a class="tk-share-x"') !== false, 'Icon-only links need a name and brand class');
+share_check(substr_count($html, 'target="_blank" rel="nofollow noopener noreferrer"') === 5, 'Web links must work without the popup script; email must not open a window');
+tk_share_enqueue(); share_check($styles === array('tk-share-buttons', 'tk-share-buttons-js'), 'Stylesheet or popup script missing');
 
 foreach (array('type' => 'page', 'loop' => false, 'id' => 8, 'embed' => true, 'password' => true, 'excerpt' => true) as $key => $value) {
     $state = array($key => $value) + $base;
