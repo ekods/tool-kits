@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.9.27
+Stable tag: 2.9.28
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -87,6 +87,10 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.28 =
+- Choose which share buttons appear in General > Share Buttons. All six are on by default, including on sites that already use Share Buttons.
+- Facebook, X and LinkedIn open their login or share form in the small window. WhatsApp and Telegram, which redirect to their app, now open in a new tab.
 
 = 2.9.27 =
 - Share Buttons are now round, icon-only buttons in each service's color. Each keeps its service name as a tooltip and for screen readers.

@@ -56,10 +56,10 @@ save_batch('tk_assets_opt_save', array('tk_switches' => array('assets_js_delay_e
 settings_check(tk_get_option('assets_js_delay_enabled') === 0 && $audit['assets_js_delay_enabled'] === array(1, 0), 'Rendered unchecked switch or old/new audit values changed');
 save_batch('tk_general_save', array('tk_general_section' => 'editing', 'classic_editor_enabled' => '1'));
 settings_check(tk_get_option('classic_editor_enabled') === 1 && tk_get_option('classic_widgets_enabled') === 0, 'General settings changed');
-save_batch('tk_general_save', array('tk_general_section' => 'share-buttons', 'share_post_types' => array('page', 'invalid', array('page'))));
-settings_check(tk_get_option('share_post_types') === array('page') && tk_get_option('classic_editor_enabled') === 1, 'Share post types changed');
+save_batch('tk_general_save', array('tk_general_section' => 'share-buttons', 'share_post_types' => array('page', 'invalid', array('page')), 'share_services' => array('x', 'invalid', array('mail'))));
+settings_check(tk_get_option('share_post_types') === array('page') && tk_get_option('share_services') === array('x') && tk_get_option('classic_editor_enabled') === 1, 'Share settings changed');
 save_batch('tk_general_save', array('tk_general_section' => 'share-buttons'));
-settings_check(tk_get_option('share_post_types') === array(), 'Unchecking every share post type was not saved');
+settings_check(tk_get_option('share_post_types') === array() && tk_get_option('share_services') === array(), 'Unchecking every share post type or service was not saved');
 save_batch('tk_general_save', array('tk_general_section' => 'xml-sitemap', 'seo_sitemap_path' => '/news.xml', 'seo_sitemap_priority' => '2'));
 settings_check(tk_get_option('seo_sitemap_path') === 'news.xml' && tk_get_option('seo_sitemap_priority') === 1, 'Sitemap normalization changed');
 save_batch('tk_lazy_load_save', array('lazy_load_eager_images' => '-10'));

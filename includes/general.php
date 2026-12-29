@@ -894,6 +894,8 @@ function tk_general_save(): void {
     } elseif ($section === 'share-buttons') {
         $types = isset($_POST['share_post_types']) && is_array($_POST['share_post_types']) ? array_map('sanitize_key', array_filter($_POST['share_post_types'], 'is_string')) : array();
         $settings['share_post_types'] = array_values(array_intersect(array_keys(tk_share_post_types()), $types));
+        $services = isset($_POST['share_services']) && is_array($_POST['share_services']) ? array_map('sanitize_key', array_filter($_POST['share_services'], 'is_string')) : array();
+        $settings['share_services'] = array_values(array_intersect(array_keys(tk_share_services()), $services));
     } elseif ($section === '404-handling') {
         $settings['monitoring_404_redirect_home'] = !empty($_POST['monitoring_404_redirect_home']) ? 1 : 0;
     } elseif ($section === 'xml-sitemap') {

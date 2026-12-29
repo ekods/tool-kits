@@ -3,7 +3,7 @@ if (!defined('ABSPATH')) { exit; }
 
 /** Plain share links after the main content of the post types selected in General > Share Buttons. */
 function tk_share_init(): void {
-    if (!tk_share_selected_post_types()) { return; }
+    if (!tk_share_selected_post_types() || !tk_share_selected_services()) { return; }
     add_action('wp_enqueue_scripts', 'tk_share_enqueue');
     // After wpautop (10) and shortcodes (11), so neither rewrites the markup.
     add_filter('the_content', 'tk_share_append', 20);
@@ -19,6 +19,18 @@ function tk_share_post_types(): array {
 function tk_share_selected_post_types(): array {
     $saved = tk_get_option('share_post_types', array());
     return is_array($saved) ? $saved : array();
+}
+
+/** Service labels. Keys are WordPress core social icon names. */
+function tk_share_services(): array {
+    return array('whatsapp' => 'WhatsApp', 'facebook' => 'Facebook', 'x' => 'X', 'linkedin' => 'LinkedIn', 'telegram' => 'Telegram', 'mail' => 'Email');
+}
+
+/** All services until a choice is saved. An empty saved list means none. */
+function tk_share_selected_services(): array {
+    $all = array_keys(tk_share_services());
+    $saved = tk_get_option('share_services', $all);
+    return is_array($saved) ? array_values(array_intersect($all, $saved)) : $all;
 }
 
 function tk_share_enqueue(): void {
@@ -40,20 +52,22 @@ function tk_share_append($content) {
 function tk_share_html(string $url, string $title): string {
     $u = rawurlencode($url);
     $t = rawurlencode($title);
-    // Keys are WordPress core social icon names.
     $links = array(
-        'whatsapp' => array('WhatsApp', 'https://wa.me/?text=' . $t . '%20' . $u),
-        'facebook' => array('Facebook', 'https://www.facebook.com/sharer/sharer.php?u=' . $u),
-        'x'        => array('X', 'https://x.com/intent/post?text=' . $t . '&url=' . $u),
-        'linkedin' => array('LinkedIn', 'https://www.linkedin.com/sharing/share-offsite/?url=' . $u),
-        'telegram' => array('Telegram', 'https://t.me/share/url?url=' . $u . '&text=' . $t),
-        'mail'     => array('Email', 'mailto:?subject=' . $t . '&body=' . $u),
+        'whatsapp' => 'https://wa.me/?text=' . $t . '%20' . $u,
+        'facebook' => 'https://www.facebook.com/sharer/sharer.php?u=' . $u,
+        'x'        => 'https://x.com/intent/post?text=' . $t . '&url=' . $u,
+        'linkedin' => 'https://www.linkedin.com/sharing/share-offsite/?url=' . $u,
+        'telegram' => 'https://t.me/share/url?url=' . $u . '&text=' . $t,
+        'mail'     => 'mailto:?subject=' . $t . '&body=' . $u,
     );
+    // These show a login or share form, so they fit a popup. WhatsApp and Telegram redirect to their app: new tab.
+    $popup = array('facebook', 'x', 'linkedin');
+    $labels = tk_share_services();
     $items = '';
-    foreach ($links as $service => $link) {
+    foreach (tk_share_selected_services() as $service) {
         $icon = function_exists('block_core_social_link_get_icon') ? block_core_social_link_get_icon($service) : '';
-        $target = $service === 'mail' ? '' : ' target="_blank" rel="nofollow noopener noreferrer"';
-        $items .= '<li><a class="tk-share-' . $service . '" href="' . esc_url($link[1]) . '" title="' . esc_attr($link[0]) . '" aria-label="' . esc_attr($link[0]) . '"' . $target . '>' . $icon . '</a></li>';
+        $target = $service === 'mail' ? '' : ' target="_blank" rel="nofollow noopener noreferrer"' . (in_array($service, $popup, true) ? ' data-tk-popup' : '');
+        $items .= '<li><a class="tk-share-' . $service . '" href="' . esc_url($links[$service]) . '" title="' . esc_attr($labels[$service]) . '" aria-label="' . esc_attr($labels[$service]) . '"' . $target . '>' . $icon . '</a></li>';
     }
     $label = __('Share', 'tool-kits');
     return '<nav class="tk-share" aria-label="' . esc_attr($label) . '"><span class="tk-share-label">' . esc_html($label) . '</span><ul>' . $items . '</ul></nav>';

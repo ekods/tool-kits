@@ -1,6 +1,6 @@
-// Opens share links in a small centred window. Without JavaScript, or if the popup is blocked, the link opens a new tab.
+// Opens share forms (data-tk-popup) in a small centred window. Other links, a blocked popup or no JavaScript: new tab.
 document.addEventListener('click', function (event) {
-    var link = event.target.closest ? event.target.closest('.tk-share a[target]') : null;
+    var link = event.target.closest ? event.target.closest('.tk-share a[data-tk-popup]') : null;
     if (!link || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) { return; }
     var width = Math.min(600, screen.availWidth);
     var height = Math.min(600, screen.availHeight);

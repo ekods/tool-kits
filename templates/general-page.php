@@ -97,7 +97,7 @@ if (!defined('ABSPATH')) { exit; }
 
                 <div class="tk-card tk-tab-panel" data-panel-id="share-buttons">
                     <h2>Share Buttons</h2>
-                    <p>Adds WhatsApp, Facebook, X, LinkedIn, Telegram and Email links after the content of each selected type.</p>
+                    <p>Adds the selected share buttons after the content of each selected type.</p>
                     <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                         <?php tk_nonce_field('tk_general_save'); ?>
                         <input type="hidden" name="action" value="tk_general_save">
@@ -111,7 +111,17 @@ if (!defined('ABSPATH')) { exit; }
                                 </label></p>
                             <?php endforeach; ?>
                         </fieldset>
-                        <p class="description">Leave everything unchecked to turn the buttons off. They appear only on single pages whose template prints the post content.</p>
+                        <fieldset style="margin-top:20px;">
+                            <legend><strong>Buttons</strong></legend>
+                            <?php foreach (tk_share_services() as $slug => $label) : ?>
+                                <p><label>
+                                    <input type="checkbox" name="share_services[]" value="<?php echo esc_attr($slug); ?>" <?php checked(in_array($slug, tk_share_selected_services(), true)); ?>>
+                                    <?php echo esc_html($label); ?>
+                                </label></p>
+                            <?php endforeach; ?>
+                        </fieldset>
+                        <p class="description">Facebook, X and LinkedIn open in a small window. WhatsApp and Telegram open in a new tab.</p>
+                        <p class="description">Uncheck every type or every button to turn sharing off. Buttons appear only on single pages whose template prints the post content.</p>
                         <div style="margin-top:24px; padding-top:20px; border-top:1px solid var(--tk-border-soft);">
                             <button class="button button-primary button-hero">Save Settings</button>
                         </div>

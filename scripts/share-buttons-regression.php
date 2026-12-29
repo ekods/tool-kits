@@ -4,7 +4,10 @@ define('ABSPATH', '/tmp/'); define('TK_URL', 'https://example.test/');
 $selected = array('post', 'ruang_pamer'); $hooks = array(); $styles = array();
 $base = array('type' => 'post', 'loop' => true, 'id' => 7, 'queried' => 7, 'embed' => false, 'password' => false, 'excerpt' => false);
 $state = $base;
-function tk_get_option($key, $default = null) { return $key === 'share_post_types' ? $GLOBALS['selected'] : $default; }
+function tk_get_option($key, $default = null) {
+    if ($key === 'share_services') { return $GLOBALS['services'] ?? $default; }
+    return $key === 'share_post_types' ? $GLOBALS['selected'] : $default;
+}
 function add_action($hook, $callback, ...$args) { $GLOBALS['hooks'][$hook] = $callback; }
 function add_filter($hook, $callback, ...$args) { add_action($hook, $callback); }
 function get_post_types($args, $format) {
@@ -37,7 +40,9 @@ require dirname(__DIR__) . '/includes/share-buttons.php';
 share_check(array_keys(tk_share_post_types()) === array('post', 'page', 'ruang_pamer'), 'Attachments or non-viewable types are offered');
 $selected = array(); tk_share_init();
 share_check(!$hooks, 'Hooks registered with nothing selected');
-$selected = array('post', 'ruang_pamer'); tk_share_init();
+$selected = array('post', 'ruang_pamer'); $services = array(); tk_share_init();
+share_check(!$hooks, 'Hooks registered with every service off');
+$services = null; tk_share_init();
 share_check($hooks === array('wp_enqueue_scripts' => 'tk_share_enqueue', 'the_content' => 'tk_share_append'), 'Hooks missing');
 
 foreach (array('post', 'ruang_pamer') as $type) {
@@ -57,4 +62,9 @@ foreach (array('type' => 'page', 'loop' => false, 'id' => 8, 'embed' => true, 'p
 }
 $state = array('type' => 'page') + $base; $styles = array(); tk_share_enqueue();
 share_check(!$styles, 'Stylesheet loaded on an unselected type');
+preg_match_all('/<a class="tk-share-([a-z]+)"[^>]*data-tk-popup/', $html, $popup);
+share_check($popup[1] === array('facebook', 'x', 'linkedin'), 'Only login or form services may open a popup');
+$services = array('telegram', 'bogus', 'whatsapp');
+$html = tk_share_html('https://example.test/', 'A');
+share_check(substr_count($html, '<li>') === 2 && strpos($html, 'tk-share-whatsapp') < strpos($html, 'tk-share-telegram') && strpos($html, 'bogus') === false, 'Selected services are not respected');
 echo "PASS: share buttons follow the selected post types and only the viewed entry\n";

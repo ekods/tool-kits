@@ -1111,6 +1111,7 @@ function tk_option_init_defaults() {
         'classic_widgets_enabled' => 0,
         'duplicate_content_enabled' => 0,
         'share_post_types' => array(),
+        'share_services' => array('whatsapp', 'facebook', 'x', 'linkedin', 'telegram', 'mail'),
         'monitoring_404_enabled' => 1,
         'monitoring_404_redirect_home' => 0,
         'monitoring_404_exclude_paths' => "/wp-admin\n/wp-login.php\n/wp-cron.php\n",
