@@ -883,7 +883,7 @@ function tk_general_save(): void {
     tk_check_nonce('tk_general_save');
 
     $section = isset($_POST['tk_general_section']) ? sanitize_key((string) $_POST['tk_general_section']) : 'editing';
-    if (!in_array($section, array('editing', '404-handling', 'xml-sitemap', 'login-page', 'admin-menu', 'cookie-consent', 'server-time'), true)) {
+    if (!in_array($section, array('editing', 'share-buttons', '404-handling', 'xml-sitemap', 'login-page', 'admin-menu', 'cookie-consent', 'server-time'), true)) {
         $section = 'editing';
     }
 
@@ -891,6 +891,9 @@ function tk_general_save(): void {
         $settings['classic_editor_enabled'] = !empty($_POST['classic_editor_enabled']) ? 1 : 0;
         $settings['classic_widgets_enabled'] = !empty($_POST['classic_widgets_enabled']) ? 1 : 0;
         $settings['duplicate_content_enabled'] = !empty($_POST['duplicate_content_enabled']) ? 1 : 0;
+    } elseif ($section === 'share-buttons') {
+        $types = isset($_POST['share_post_types']) && is_array($_POST['share_post_types']) ? array_map('sanitize_key', array_filter($_POST['share_post_types'], 'is_string')) : array();
+        $settings['share_post_types'] = array_values(array_intersect(array_keys(tk_share_post_types()), $types));
     } elseif ($section === '404-handling') {
         $settings['monitoring_404_redirect_home'] = !empty($_POST['monitoring_404_redirect_home']) ? 1 : 0;
     } elseif ($section === 'xml-sitemap') {

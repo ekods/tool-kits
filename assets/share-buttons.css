@@ -1,0 +1,10 @@
+.tk-share { clear: both; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 32px 0; }
+.tk-share-label { font-weight: 600; }
+.tk-share ul { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.tk-share li { margin: 0; padding: 0; list-style: none; }
+.tk-share li::before { content: none; }
+.tk-share a { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; box-sizing: border-box; border: 1px solid currentColor; border-radius: 6px; color: inherit; font-size: 14px; line-height: 1; text-decoration: none; }
+.tk-share a:hover { text-decoration: underline; }
+.tk-share a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.tk-share svg { width: 18px; height: 18px; flex: none; fill: currentColor; }
+@media print { .tk-share { display: none; } }

@@ -64,6 +64,7 @@ if (!defined('ABSPATH')) { exit; }
         <div class="tk-tabs tk-general-tabs">
             <div class="tk-tabs-nav">
                 <button type="button" class="tk-tabs-nav-button is-active" data-panel="editing">Editing</button>
+                <button type="button" class="tk-tabs-nav-button" data-panel="share-buttons">Share Buttons</button>
                 <button type="button" class="tk-tabs-nav-button" data-panel="404-handling">404 Handling</button>
                 <button type="button" class="tk-tabs-nav-button" data-panel="xml-sitemap">XML Sitemap</button>
                 <button type="button" class="tk-tabs-nav-button" data-panel="login-page">Login Page</button>
@@ -88,6 +89,29 @@ if (!defined('ABSPATH')) { exit; }
                             tk_render_switch('duplicate_content_enabled', 'Enable Duplicate Page/Post', 'Adds a Duplicate action to Posts and Pages. Copies are always created as drafts.', $duplicate_content_enabled);
                             ?>
                         </div>
+                        <div style="margin-top:24px; padding-top:20px; border-top:1px solid var(--tk-border-soft);">
+                            <button class="button button-primary button-hero">Save Settings</button>
+                        </div>
+                    </form>
+                </div>
+
+                <div class="tk-card tk-tab-panel" data-panel-id="share-buttons">
+                    <h2>Share Buttons</h2>
+                    <p>Adds WhatsApp, Facebook, X, LinkedIn, Telegram and Email links after the content of each selected type.</p>
+                    <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                        <?php tk_nonce_field('tk_general_save'); ?>
+                        <input type="hidden" name="action" value="tk_general_save">
+                        <input type="hidden" name="tk_general_section" value="share-buttons">
+                        <fieldset>
+                            <legend><strong>Show on</strong></legend>
+                            <?php foreach (tk_share_post_types() as $slug => $type) : ?>
+                                <p><label>
+                                    <input type="checkbox" name="share_post_types[]" value="<?php echo esc_attr($slug); ?>" <?php checked(in_array($slug, tk_share_selected_post_types(), true)); ?>>
+                                    <?php echo esc_html($type->labels->name); ?> <code><?php echo esc_html($slug); ?></code>
+                                </label></p>
+                            <?php endforeach; ?>
+                        </fieldset>
+                        <p class="description">Leave everything unchecked to turn the buttons off. They appear only on single pages whose template prints the post content.</p>
                         <div style="margin-top:24px; padding-top:20px; border-top:1px solid var(--tk-border-soft);">
                             <button class="button button-primary button-hero">Save Settings</button>
                         </div>

@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.9.25
+Stable tag: 2.9.26
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -87,6 +87,9 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.26 =
+- Add Share Buttons in General > Share Buttons. Choose the post types, including custom post types, that show WhatsApp, Facebook, X, LinkedIn, Telegram and Email links after the content on single pages. The buttons use no JavaScript or third-party scripts and stay off until a post type is selected.
 
 = 2.9.25 =
 - With Hide Login enabled, signed-out GET and HEAD visits to /admin and /wp-admin redirect to the site homepage. The private login URL, credential POST protections and public AJAX and form handlers stay unchanged.
