@@ -28,6 +28,7 @@ const cases = [
   { "name": "security-fim", "runtime": "php", "source": ["<?php", "require __DIR__ . '/security-fim-regression.php';"] },
   { "name": "geo-audit-freshness", "runtime": "php", "source": ["<?php", "require __DIR__ . '/geo-audit-freshness-regression.php';"] },
   { "name": "settings-batch", "runtime": "php", "source": ["<?php", "require __DIR__ . '/settings-batch-regression.php';"] },
+  { "name": "cache-upgrade", "runtime": "php", "source": ["<?php", "require __DIR__ . '/cache-upgrade-regression.php';"] },
   { "name": "share-buttons", "runtime": "php", "source": ["<?php", "require __DIR__ . '/share-buttons-regression.php';"] },
   { "name": "frontend-module-load", "runtime": "php", "source": ["<?php", "require __DIR__ . '/frontend-module-load-regression.php';"] },
   { "name": "geo-sampling", "runtime": "php", "source": ["<?php", "require __DIR__ . '/geo-sampling-regression.php';"] },

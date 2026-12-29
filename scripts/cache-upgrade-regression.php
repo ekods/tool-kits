@@ -146,5 +146,19 @@ try {
     $GLOBALS['tk_page_cache_early_deactivated'] = true;
     tk_page_cache_early_remove(); tk_page_cache_early_sync();
     check_cache(!is_file(WP_CONTENT_DIR . '/advanced-cache.php') && strpos(file_get_contents($config_file), 'BEGIN Tool Kits WP_CACHE') === false, 'Deactivation/shutdown reinstalled early cache');
+    // Early caching is off here: a version change must still retire pages stored by the previous release.
+    preg_match('/^function tk_run_versioned_upgrades\(.*?^\}/ms', file_get_contents(dirname(__DIR__) . '/includes/helpers.php'), $match);
+    foreach (array('tk_option_init_defaults', 'tk_upgrade_antispam_duplicate_window_default', 'tk_upgrade_to_2767_split_reports') as $name) { eval('function ' . $name . '() {}'); }
+    eval(str_replace("TK_VERSION : '0.0.0'", "\$GLOBALS['running_version'] : '0.0.0'", $match[0]));
+    $page = tk_page_cache_dir() . '/page.html';
+    foreach (array('upgrade' => array('9.9.8', '9.9.9', true), 'unchanged version' => array('9.9.9', '9.9.9', false), 'rollback' => array('9.9.9', '9.9.8', true)) as $case => list($stored, $running_version, $purged)) {
+        wp_mkdir_p(tk_page_cache_dir());
+        file_put_contents(tk_page_cache_dir() . '/.generation', 'gen-' . $case);
+        file_put_contents($page, 'html');
+        file_put_contents($page . '.meta.json', json_encode(array('format' => TK_Page_Cache_Runtime::FORMAT, 'generation' => 'gen-' . $case, 'headers' => array(), 'sha256' => hash('sha256', 'html'))));
+        check_cache(TK_Page_Cache_Runtime::read($page, 0) !== null, 'Cached page fixture is not readable: ' . $case);
+        update_option('tk_version', $stored); tk_run_versioned_upgrades();
+        check_cache((TK_Page_Cache_Runtime::read($page, 0) === null) === $purged && get_option('tk_version') === $running_version, 'Page Cache wrong after ' . $case);
+    }
     echo 'PASS: ' . $checks . " cache upgrade, .htaccess refresh, nonce/parser, eligibility/key parity, config sync, ownership, licensing and cleanup checks\n";
 } finally { cleanup_cache_fixture($root); }

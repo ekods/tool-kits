@@ -1240,6 +1240,8 @@ function tk_run_versioned_upgrades(): void {
     if (preg_match('/^\d+\.\d+\.\d+$/D', $stored_version) && version_compare($stored_version, $current_version, '<')) {
         update_option('tk_previous_version', $stored_version, false);
     }
+    // Covers every cache mode; the early-cache config repeats this only when early caching is active.
+    tk_page_cache_purge(false);
     update_option('tk_version', $current_version, false);
 }
 

@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.9.28
+Stable tag: 2.9.29
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -87,6 +87,9 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.29 =
+- Refresh Page Cache automatically after every Tool Kits version change, including rollbacks and manual file updates. Previously this happened only while Early Cache was active, so other sites could keep serving pages from the previous version.
 
 = 2.9.28 =
 - Choose which share buttons appear in General > Share Buttons. All six are on by default, including on sites that already use Share Buttons.
