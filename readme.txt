@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.9.29
+Stable tag: 2.9.30
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -87,6 +87,9 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.30 =
+- Stop false "Possible HTML injection" (cookie_outbound) alerts on WordPress /embed/ pages. The verified emoji loader is now recognized when WordPress prints it with its generated banner and sourceURL comment. Modified loaders are still reported.
 
 = 2.9.29 =
 - Refresh Page Cache automatically after every Tool Kits version change, including rollbacks and manual file updates. Previously this happened only while Early Cache was active, so other sites could keep serving pages from the previous version.

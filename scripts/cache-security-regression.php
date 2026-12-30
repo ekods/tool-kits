@@ -22,6 +22,12 @@ if (getenv('TK_WP_EMOJI_LOADER')) {
     $loader = preg_replace('~^/\\*![^*]*\\*/\\s*~', '', $loader);
     $module = '<script type="module">' . $loader . '</script>';
     check_inspection($emoji_settings . $module, null);
+    // Embed pages keep the generated banner and add a sourceURL comment.
+    $wrap = function (string $js, string $after = '') { return '<script type="module">' . "\n/*! This file is auto-generated */\n" . $js . "\n//# sourceURL=https://site.example/wp-includes/js/wp-emoji-loader.min.js" . $after . "\n</script>"; };
+    check_inspection($emoji_settings . $wrap($loader), null);
+    foreach (array($wrap($loader . 'fetch("/x?"+document.cookie);'), $wrap($loader, "\nfetch('/x?'+document.cookie);"), $wrap($loader, "\u{2028}fetch('/x?'+document.cookie);")) as $modified) {
+        check_inspection($emoji_settings . $modified, ['injection', 'cookie_outbound']);
+    }
     foreach (array($emoji_settings . $emoji_settings, '', str_replace('site.example', 'other.invalid', $emoji_settings)) as $invalid) {
         check_inspection($invalid . $module, ['injection', 'cookie_outbound']);
     }

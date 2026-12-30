@@ -125,10 +125,12 @@ final class TK_HTML_Injection_Context {
         return $home && $parts['scheme'] === $home['scheme'] && $parts['host'] === $home['host'] && ($parts['port'] ?? ($parts['scheme'] === 'https' ? 443 : 80)) === ($home['port'] ?? ($home['scheme'] === 'https' ? 443 : 80));
     }
 
-    /** Exact upstream module bodies, without the generated banner WordPress removes before inlining. */
+    /** Exact upstream module bodies, ignoring only the generated banner and the sourceURL comment WordPress may print around them. */
     public static function core_emoji_loader(DOMElement $node, string $origin): bool {
         if ($node->getAttribute('type') !== 'module' || $node->hasAttribute('src')) { return false; }
         $js = trim($node->textContent, " \r\n\t");
+        // Printable ASCII only: any JavaScript line terminator would end the comment and start code.
+        $js = preg_replace(array('~\A/\*! This file is auto-generated \*/\s*~', '~\s*\n//# sourceURL=[\x21-\x7e]+\z~'), '', $js);
         if (strpos($js, 'wpEmojiSettingsSupports') === false || !in_array(hash('sha256', $js), array(
             // WordPress/WordPress wp-includes/js/wp-emoji-loader.min.js blobs b0cf072, e11c598, cf51220.
             '9977ed1f9277236ba9d6a89934bc52a981ff53adbe8d9b77afcd2f2e2df1c1f2',
