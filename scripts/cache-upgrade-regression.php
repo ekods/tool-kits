@@ -39,6 +39,15 @@ try {
         foreach (array('text/html', 'application/json', 'application/xml', 'text/xml') as $mime) { check_cache(strpos($snippet, 'ExpiresByType ' . $mime . ' "access plus 0 seconds"') !== false, $server . ': dynamic MIME cached'); }
         foreach (array('text/css', 'application/javascript', 'image/png') as $mime) { check_cache(strpos($snippet, 'ExpiresByType ' . $mime . ' "access plus 1 year"') !== false, 'Static asset lifetime changed'); }
     }
+    // The PHP version header is hidden by the server rules too, and only while the setting is on.
+    foreach (array('Apache' => 'Header always unset X-Powered-By', 'nginx' => 'fastcgi_hide_header X-Powered-By;') as $server => $rule) {
+        $_SERVER['SERVER_SOFTWARE'] = $server;
+        check_cache(strpos(tk_hardening_server_rule_snippet(), $rule) !== false, $server . ': PHP version header not hidden');
+        $options['hardening_server_signature_hide'] = 0;
+        check_cache(strpos(tk_hardening_server_rule_snippet(), 'X-Powered-By') === false, $server . ': disabled setting still hides the header');
+        unset($options['hardening_server_signature_hide']);
+    }
+    $_SERVER['SERVER_SOFTWARE'] = 'Apache';
     update_option('tk_hardening_root_rules_hash', 'old-version-hash');
     tk_hardening_maybe_apply_root_server_rules();
     $first_writes = $writes;

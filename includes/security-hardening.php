@@ -93,6 +93,8 @@ function tk_hardening_init() {
         add_action('template_redirect', 'tk_csp_start_buffer', 999);
     }
     if (tk_get_option('hardening_server_signature_hide', 1)) {
+        // send_headers does not fire on wp-login.php, admin, AJAX or REST responses.
+        add_action('init', 'tk_hardening_hide_server_headers', 0);
         add_action('send_headers', 'tk_hardening_hide_server_headers', 999);
     }
     if (tk_get_option('hardening_cookie_httponly_force', 0)) {
@@ -1307,9 +1309,13 @@ function tk_hardening_server_rules(): array {
 function tk_hardening_server_rule_snippet(): string {
     $server = tk_hardening_detect_server();
     $browser_cache = (int) tk_get_option('hardening_browser_cache_enabled', 1) === 1;
+    $hide_signature = (int) tk_get_option('hardening_server_signature_hide', 1) === 1;
 
     if ($server === 'apache' || $server === 'litespeed' || $server === 'openlitespeed') {
         $out = "<IfModule mod_autoindex.c>\n  Options -Indexes\n</IfModule>\n<FilesMatch \"^(\\.env|debug\\.log|readme\\.html|license\\.txt|wp-config-sample\\.php|composer\\.(json|lock)|package(-lock)?\\.json|yarn\\.lock)$\">\n  Require all denied\n</FilesMatch>\n<IfModule mod_rewrite.c>\n  RewriteEngine On\n  RewriteRule ^wp-content/uploads/.*\\.php$ - [F]\n</IfModule>";
+        if ($hide_signature) {
+            $out .= "\n<IfModule mod_headers.c>\n  Header unset X-Powered-By\n  Header always unset X-Powered-By\n</IfModule>";
+        }
         if ($browser_cache) {
             $out .= "\n<IfModule mod_expires.c>\n  ExpiresActive On\n  ExpiresDefault \"access plus 1 month\"\n  ExpiresByType text/html \"access plus 0 seconds\"\n  ExpiresByType application/json \"access plus 0 seconds\"\n  ExpiresByType application/xml \"access plus 0 seconds\"\n  ExpiresByType text/xml \"access plus 0 seconds\"\n  ExpiresByType image/jpg \"access plus 1 year\"\n  ExpiresByType image/jpeg \"access plus 1 year\"\n  ExpiresByType image/gif \"access plus 1 year\"\n  ExpiresByType image/png \"access plus 1 year\"\n  ExpiresByType image/webp \"access plus 1 year\"\n  ExpiresByType image/x-icon \"access plus 1 year\"\n  ExpiresByType image/svg+xml \"access plus 1 year\"\n  ExpiresByType text/css \"access plus 1 year\"\n  ExpiresByType application/javascript \"access plus 1 year\"\n  ExpiresByType application/x-javascript \"access plus 1 year\"\n  ExpiresByType font/woff2 \"access plus 1 year\"\n  ExpiresByType font/woff \"access plus 1 year\"\n  ExpiresByType font/ttf \"access plus 1 year\"\n  ExpiresByType font/otf \"access plus 1 year\"\n</IfModule>\n<IfModule mod_headers.c>\n  <FilesMatch \"\\.(ico|pdf|jpg|jpeg|png|gif|webp|svg|js|css|woff2|woff|ttf|otf)$\">\n    Header set Cache-Control \"max-age=31536000, public\"\n  </FilesMatch>\n</IfModule>";
         }
@@ -1317,6 +1323,9 @@ function tk_hardening_server_rule_snippet(): string {
     }
     if ($server === 'nginx') {
         $out = "autoindex off;\nlocation ~* ^/(\\.env|readme\\.html|license\\.txt|wp-config-sample\\.php|composer\\.(json|lock)|package(-lock)?\\.json|yarn\\.lock)$ { deny all; }\nlocation = /wp-content/debug.log { deny all; }\nlocation ~* ^/wp-content/uploads/.*\\.php$ { deny all; }\nfastcgi_param HTTP_AUTHORIZATION \$http_authorization;";
+        if ($hide_signature) {
+            $out .= "\nfastcgi_hide_header X-Powered-By;";
+        }
         if ($browser_cache) {
             $out .= "\nlocation ~* \\.(jpg|jpeg|gif|png|webp|svg|woff|woff2|ttf|css|js|ico|pdf|zip|gz|mp4|m4v|ogg|ogv|webm)$ {\n  expires 1y;\n  add_header Cache-Control \"public, no-transform\";\n}";
         }

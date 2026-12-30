@@ -164,6 +164,8 @@ final class TK_Page_Cache_Runtime {
             $seen[$name] = true;
         }
         if (!isset($seen['content-type'])) { header('Content-Type: text/html; charset=UTF-8'); }
+        // Cache hits exit before the send_headers hook that hides the PHP version.
+        header_remove('X-Powered-By');
         header_remove('Content-Length');
         header_remove('ETag');
         header_remove('Last-Modified');

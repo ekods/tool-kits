@@ -269,7 +269,7 @@ function tk_smtp_dns_scan(string $domain, string $selector = ''): array {
     $checks = array(
         array('label' => 'MX', 'ok' => (bool) $mx, 'detail' => $mx ? 'Mail exchange record found' . (!empty($mx_hosts) ? ': ' . implode(', ', array_filter($mx_hosts)) : '') . '.' : 'No MX record found.'),
         array('label' => 'SPF', 'ok' => !empty($spf), 'detail' => !empty($spf) ? reset($spf) : 'No v=spf1 TXT record found.'),
-        array('label' => 'DMARC', 'ok' => !empty($dmarc), 'detail' => !empty($dmarc) ? reset($dmarc) : 'No v=DMARC1 TXT record found.'),
+        array('label' => 'DMARC', 'ok' => !empty($dmarc), 'detail' => !empty($dmarc) ? reset($dmarc) : 'No v=DMARC1 TXT record found. Add this TXT record at your DNS provider, with a rua mailbox that exists. p=none only monitors; it does not block mail.', 'record' => empty($dmarc) ? '_dmarc.' . $domain . ' TXT "v=DMARC1; p=none; rua=mailto:dmarc@' . $domain . '"' : ''),
         array('label' => 'DKIM', 'ok' => $dkim_ok, 'detail' => $dkim_detail),
     );
     // Advisory rows do not change the readiness score; they flag records that exist but cannot pass or enforce.
@@ -278,7 +278,7 @@ function tk_smtp_dns_scan(string $domain, string $selector = ''): array {
         'domain' => $domain,
         'selector' => $selector,
         'score' => $score,
-        'checks' => array_merge($checks, tk_smtp_dns_advisories($domain, $spf, $dmarc)),
+        'checks' => array_merge($checks, tk_smtp_dns_advisories($domain, $spf, $dmarc), tk_smtp_caa_checks((string) wp_parse_url(home_url('/'), PHP_URL_HOST))),
     );
 }
 
@@ -310,6 +310,50 @@ function tk_smtp_dns_advisories(string $domain, array $spf, array $dmarc): array
         $rows[] = array('label' => 'DMARC policy', 'ok' => in_array($policy, array('quarantine', 'reject'), true) && $has_reports, 'advisory' => true, 'detail' => $detail);
     }
     return $rows;
+}
+
+/** CAA belongs to the website certificate, so it is looked up for the site host rather than the sender domain. */
+function tk_smtp_caa_checks(string $host): array {
+    $host = strtolower(rtrim($host, '.'));
+    if (!function_exists('dns_get_record') || !defined('DNS_CAA') || strpos($host, '.') === false || filter_var($host, FILTER_VALIDATE_IP)) {
+        return array();
+    }
+    // Certificate authorities use the closest CAA set, climbing from the host to its parent domains.
+    $labels = explode('.', $host);
+    while (count($labels) >= 2) {
+        $name = implode('.', $labels);
+        $records = @dns_get_record($name, DNS_CAA);
+        if (!is_array($records)) {
+            return array(tk_smtp_caa_row($host, $name, null));
+        }
+        $records = array_values(array_filter($records, function($record) { return ($record['type'] ?? '') === 'CAA'; }));
+        if (!empty($records)) {
+            return array(tk_smtp_caa_row($host, $name, $records));
+        }
+        array_shift($labels);
+    }
+    return array(tk_smtp_caa_row($host, $host, array()));
+}
+
+/** $records is null when the lookup failed, which must not be reported as a missing record. */
+function tk_smtp_caa_row(string $host, string $name, ?array $records): array {
+    $row = array('label' => 'CAA (website)', 'ok' => false, 'advisory' => true);
+    if ($records === null) {
+        return $row + array('detail' => 'CAA lookup failed for ' . $name . '. Run the check again.');
+    }
+    if (empty($records)) {
+        return $row + array(
+            'detail' => 'No CAA record found for ' . $host . '. Example for a site that uses only Let\'s Encrypt. Before adding it, replace the issuer or add one record for each certificate authority you use, including your CDN\'s: an authority that is not listed cannot issue or renew certificates.',
+            'record' => preg_replace('/^www\./', '', $host) . ' CAA 0 issue "letsencrypt.org"',
+        );
+    }
+    $values = array();
+    foreach ($records as $record) {
+        $tag = strtolower((string) ($record['tag'] ?? ''));
+        $row['ok'] = $row['ok'] || $tag === 'issue';
+        $values[] = sanitize_text_field($tag . ' "' . ($record['value'] ?? '') . '"');
+    }
+    return $row + array('detail' => $name . ': ' . implode(', ', $values) . ($row['ok'] ? '' : '. No issue tag, so regular certificates are not restricted.'));
 }
 
 /** Count SPF terms that cost a DNS lookup, following include/redirect, capped to stay cheap. */
@@ -377,7 +421,7 @@ function tk_smtp_render_dns_panel(array $report): void {
             </div>
             <div class="tk-table-scroll">
                 <table class="widefat striped tk-dns-table"><thead><tr><th>Check</th><th>Status</th><th>DNS result</th></tr></thead><tbody>
-                <?php foreach (($report['checks'] ?? array()) as $check) : ?><tr><td><?php echo esc_html((string) ($check['label'] ?? '')); ?></td><td><span class="tk-badge <?php echo !empty($check['ok']) ? 'tk-on' : 'tk-warn'; ?>"><?php echo !empty($check['ok']) ? (!empty($check['advisory']) ? 'OK' : 'Found') : 'Review'; ?></span></td><td><?php echo esc_html((string) ($check['detail'] ?? '')); ?></td></tr><?php endforeach; ?>
+                <?php foreach (($report['checks'] ?? array()) as $check) : ?><tr><td><?php echo esc_html((string) ($check['label'] ?? '')); ?></td><td><span class="tk-badge <?php echo !empty($check['ok']) ? 'tk-on' : 'tk-warn'; ?>"><?php echo !empty($check['ok']) ? (!empty($check['advisory']) ? 'OK' : 'Found') : 'Review'; ?></span></td><td><?php echo esc_html((string) ($check['detail'] ?? '')); ?><?php if (!empty($check['record'])) : ?><br><code style="user-select:all;overflow-wrap:anywhere;"><?php echo esc_html((string) $check['record']); ?></code><?php endif; ?></td></tr><?php endforeach; ?>
                 </tbody></table>
             </div>
             <p class="description" style="margin-top:10px;">The readiness score counts published MX, SPF, DKIM and DMARC records. It does not show whether a sent message passes SPF, DKIM or DMARC: check the Authentication-Results header of a received copy, and cPanel Track Delivery for what happened after the SMTP server accepted it. DNS presence does not guarantee inbox placement.</p>

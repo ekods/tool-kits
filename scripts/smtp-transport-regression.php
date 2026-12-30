@@ -212,6 +212,14 @@ $rows = tk_smtp_dns_advisories('example.test', array('v=spf1 a ~all', 'v=spf1 mx
 check_transport($rows[0]['label'] === 'SPF count' && !$rows[0]['ok'] && $rows[1]['label'] === 'DMARC policy' && !$rows[1]['ok'] && strpos($rows[1]['detail'], 'monitoring only') !== false, 'Duplicate SPF or DMARC p=none not flagged');
 $rows = tk_smtp_dns_advisories('example.test', array(), array('v=DMARC1; p=reject; rua=mailto:d@example.test'));
 check_transport(count($rows) === 1 && $rows[0]['ok'], 'An enforcing DMARC policy with reports was flagged');
+$row = tk_smtp_caa_row('www.example.test', 'www.example.test', array());
+check_transport(!$row['ok'] && $row['advisory'] && $row['record'] === 'example.test CAA 0 issue "letsencrypt.org"', 'Missing CAA has no example record');
+$row = tk_smtp_caa_row('www.example.test', 'www.example.test', null);
+check_transport(!isset($row['record']) && strpos($row['detail'], 'lookup failed') !== false, 'A failed CAA lookup was reported as a missing record');
+$row = tk_smtp_caa_row('www.example.test', 'example.test', array(array('tag' => 'issue', 'value' => 'pki.goog')));
+check_transport($row['ok'] && !isset($row['record']) && $row['detail'] === 'example.test: issue "pki.goog"', 'A published CAA record was flagged');
+check_transport(!tk_smtp_caa_row('example.test', 'example.test', array(array('tag' => 'iodef', 'value' => 'mailto:a@example.test')))['ok'], 'CAA without an issue tag was accepted');
+check_transport(tk_smtp_caa_checks('localhost') === array() && tk_smtp_caa_checks('127.0.0.1') === array(), 'Local hosts were looked up');
 
 // An implicit-TLS server waits for the handshake before greeting the client on port 465.
 smtp_fixture_settings(array('smtp_secure' => 'tls', 'smtp_username' => '', 'smtp_from_email' => ''));
