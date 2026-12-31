@@ -71,7 +71,8 @@ foreach (array('license_key' => 'stolen-other-key', 'toolkits_install_id' => 'ot
 seed_license();
 $_SERVER['HTTP_HOST'] = 'cloned.test'; license_check(!tk_license_features_enabled(), 'Cloned database on another host rejected');
 $_SERVER['HTTP_HOST'] = 'example.test'; license_check(tk_license_features_enabled(), 'Current host accepted'); unset($_SERVER['HTTP_HOST']);
-foreach (array(array('expires_at' => $now - 1), array('issued_at' => $now + 301), array('expires_at' => $now + 86401),
+// One minute past each limit, so a clock tick after $now cannot make a claim valid.
+foreach (array(array('expires_at' => $now - 1), array('issued_at' => $now + 360), array('expires_at' => $now + 86460),
     array('license_expires_at' => $now - 1), array('license_expires_at' => $now + 60), array('product' => 'another-plugin'),
     array('site_id' => 'cloned-install'), array('site_url' => 'https://cloned.test'), array('version' => 2), array('issued_at' => (string) $now)) as $claims) {
     seed_license(array(), $claims); license_check(!tk_license_features_enabled(), 'Invalid signed claims rejected: ' . json_encode($claims));
