@@ -62,17 +62,23 @@ function tk_render_header_branding() {
                 'wp-config.php' => function_exists('tk_hardening_wp_config_path') ? tk_hardening_wp_config_path() : ABSPATH . 'wp-config.php',
             );
             $lock_writable = array();
+            $lock_uid = function_exists('posix_geteuid') ? posix_geteuid() : null;
+            $lock_isolated = $lock_uid !== null;
             foreach ($lock_paths as $lock_label => $lock_path) {
                 if ($lock_path !== '' && file_exists($lock_path) && is_writable($lock_path)) {
                     $lock_writable[] = $lock_label;
                 }
+                // The owner can make a read-only path writable again, so that is not a lock.
+                if ($lock_path !== '' && file_exists($lock_path) && @fileowner($lock_path) === $lock_uid) {
+                    $lock_isolated = false;
+                }
             }
             $lock_ok = empty($lock_writable);
-            $lock_text = $lock_ok ? 'Dirs Locked' : 'Dirs Writable (' . count($lock_writable) . '/' . count($lock_paths) . ')';
-            $lock_title = $lock_ok ? 'Plugins, themes and wp-config.php are read-only for PHP.' : 'Writable by PHP: ' . implode(', ', $lock_writable) . '. Open monitoring actions.';
+            $lock_text = $lock_ok ? ($lock_isolated ? 'Dirs Locked' : 'Dirs Read-only') : 'Dirs Writable (' . count($lock_writable) . '/' . count($lock_paths) . ')';
+            $lock_title = $lock_ok ? 'Plugins, themes and wp-config.php are read-only for PHP.' . ($lock_isolated ? '' : ' PHP owns them or its account is unknown, so this may not stop injected code.') : 'Writable by PHP: ' . implode(', ', $lock_writable) . '. Open monitoring actions.';
             ?>
-            <a class="tk-header-status" href="<?php echo esc_url(tk_admin_url('tool-kits-monitoring') . '#actions'); ?>" title="<?php echo esc_attr($lock_title); ?>" data-tk-dir-lock="<?php echo $lock_ok ? 'locked' : 'writable'; ?>">
-                <span class="tk-status-dot" style="background:<?php echo $lock_ok ? '#22c55e' : '#f59e0b'; ?>;" aria-hidden="true"></span>
+            <a class="tk-header-status" href="<?php echo esc_url(tk_admin_url('tool-kits-monitoring') . '#actions'); ?>" title="<?php echo esc_attr($lock_title); ?>" data-tk-dir-lock="<?php echo $lock_ok ? ($lock_isolated ? 'locked' : 'read-only') : 'writable'; ?>">
+                <span class="tk-status-dot" style="background:<?php echo $lock_ok && $lock_isolated ? '#22c55e' : '#f59e0b'; ?>;" aria-hidden="true"></span>
                 <span class="tk-header-status-text"><?php echo esc_html($lock_text); ?></span>
                 <span class="tk-header-status-arrow dashicons dashicons-arrow-right-alt2" aria-hidden="true"></span>
             </a>

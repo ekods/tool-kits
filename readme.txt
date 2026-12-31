@@ -4,7 +4,7 @@ Tags: security, migrate, database, cleanup, login
 Requires at least: 5.8
 Requires PHP: 7.4
 Tested up to: 6.6
-Stable tag: 2.9.31
+Stable tag: 2.9.32
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -87,6 +87,17 @@ Filters to adjust CORS by environment (optional example):
 
 
 == Changelog ==
+
+= 2.9.32 =
+- Add four optional Hardening switches, all off by default: block plugin, theme and core changes from the dashboard, disable automatic updates, hide debug output, and force HTTPS for wp-admin.
+- Monitoring > Filesystem: add a read-only audit of permissions, ownership and symbolic links, the protection state of each code folder, server environment details, and a manual lock and recovery guide. It changes nothing and does not lock folders.
+- Monitoring > Integrity: compare themes, must-use plugins, drop-ins, files directly in wp-content and languages with a version you approve. Nothing is approved automatically, so review and approve again after each update.
+- Plugins that are not from WordPress.org show "No changes, not approved" until an administrator approves their snapshot.
+- Monitoring > Administrators: list every account that can manage the site, with last login, second login step, application passwords and active sessions. New or changed accounts are marked for review.
+- The core scan reports unexpected code files in wp-admin and wp-includes and also runs with the daily scan. The malware scanner detects more disguised executable and server configuration files in uploads.
+- The wp-config.php permission buttons keep private files private and restore the previous mode instead of always setting 0644. Write access for everyone is never restored.
+- The header shows "Dirs Read-only" instead of "Dirs Locked" when PHP owns the files and could undo the protection.
+- Show the uploads PHP execution check as unknown when it cannot be verified, and read the CPU count without running a shell command.
 
 = 2.9.31 =
 - Hide the PHP version header (X-Powered-By) on pages served from Page Cache, and on login, admin, AJAX and REST responses. Previously cached pages could still reveal it.

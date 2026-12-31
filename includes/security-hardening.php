@@ -120,6 +120,7 @@ function tk_hardening_init() {
         add_action('init', 'tk_define_disallow_file_edit');
         add_filter('user_has_cap', 'tk_disable_file_editor_caps', 10, 4);
     }
+    tk_hardening_apply_production_lock();
     if (tk_get_option('hardening_hide_wp_version', 1)) {
         add_filter('the_generator', '__return_empty_string');
         add_action('init', 'tk_hardening_remove_version_strings');
@@ -1756,7 +1757,7 @@ function tk_hardening_config_checks(): array {
         $checks[] = array(
             'label' => 'wp-config.php read-only',
             'status' => $writable ? 'warn' : 'ok',
-            'detail' => $writable ? 'Writable. Consider setting read-only permissions (e.g., 0440/0444).' : 'Read-only.',
+            'detail' => $writable ? 'Writable. Consider setting read-only permissions (e.g., 0440/0444).' : 'Read-only right now. If PHP owns the file it can undo this; run the audit in the Filesystem tab.',
             'action_label' => 'Quick action',
             'action_url' => tk_admin_url('tool-kits-monitoring') . '#actions',
         );
@@ -1971,8 +1972,9 @@ function tk_hardening_config_checks(): array {
         }
         $checks[] = array(
             'label' => 'Uploads PHP execution',
-            'status' => $ok ? 'ok' : 'warn',
-            'detail' => $ok ? 'Upload PHP blocking rule detected.' : 'No uploads PHP blocking rule detected.',
+            // A rule file does not prove that the web server applies it.
+            'status' => $ok ? 'unknown' : 'warn',
+            'detail' => $ok ? 'A blocking rule file exists, but Tool Kits cannot confirm that the web server applies it. Ask your host to verify it.' : 'No uploads PHP blocking rule detected.',
             'action_label' => 'Hardening settings',
             'action_url' => tk_admin_url('tool-kits-guard') . '#general',
         );
@@ -1988,8 +1990,9 @@ function tk_hardening_config_checks(): array {
         }
         $checks[] = array(
             'label' => 'Uploads PHP execution',
-            'status' => $ok ? 'ok' : 'warn',
-            'detail' => $ok ? 'Upload PHP blocking rule detected.' : 'No uploads PHP blocking rule detected.',
+            // A rule file does not prove that the web server applies it.
+            'status' => $ok ? 'unknown' : 'warn',
+            'detail' => $ok ? 'A blocking rule file exists, but Tool Kits cannot confirm that the web server applies it. Ask your host to verify it.' : 'No uploads PHP blocking rule detected.',
             'action_label' => 'Hardening settings',
             'action_url' => tk_admin_url('tool-kits-guard') . '#general',
         );
@@ -2406,6 +2409,30 @@ function tk_define_disallow_file_edit() {
     }
 }
 
+/**
+ * Opt-in equivalents of common wp-config.php lines, applied at runtime so wp-config.php is never edited and
+ * turning a switch off restores access. A constant already set in wp-config.php always wins.
+ */
+function tk_hardening_apply_production_lock(): void {
+    if (tk_get_option('hardening_disallow_file_mods', 0) && !defined('DISALLOW_FILE_MODS')) {
+        define('DISALLOW_FILE_MODS', true);
+    }
+    if (tk_get_option('hardening_disable_auto_updates', 0) && !defined('AUTOMATIC_UPDATER_DISABLED')) {
+        define('AUTOMATIC_UPDATER_DISABLED', true);
+    }
+    if (tk_get_option('hardening_hide_debug_output', 0)) {
+        // WP_DEBUG is already defined when plugins load; only its on-screen output can still be turned off.
+        @ini_set('display_errors', '0');
+        if (isset($GLOBALS['wpdb']) && is_object($GLOBALS['wpdb']) && method_exists($GLOBALS['wpdb'], 'hide_errors')) {
+            $GLOBALS['wpdb']->hide_errors();
+        }
+    }
+    // Forcing HTTPS on a site whose address is still http:// would lock administrators out.
+    if (tk_get_option('hardening_force_ssl_admin', 0) && stripos((string) get_option('siteurl'), 'https://') === 0) {
+        force_ssl_admin(true);
+    }
+}
+
 function tk_disable_file_editor_caps($allcaps, $caps, $args, $user) {
     $deny = array('edit_themes', 'edit_plugins', 'edit_files');
     foreach ($deny as $cap) {
@@ -2609,6 +2636,10 @@ function tk_render_hardening_page() {
         'hardening_mysql_exposure_check_enabled' => tk_get_option('hardening_mysql_exposure_check_enabled', 1),
         'hardening_mysql_allow_public_host' => tk_get_option('hardening_mysql_allow_public_host', 0),
         'hardening_block_plugin_installs' => tk_get_option('hardening_block_plugin_installs', 1),
+        'hardening_disallow_file_mods' => tk_get_option('hardening_disallow_file_mods', 0),
+        'hardening_disable_auto_updates' => tk_get_option('hardening_disable_auto_updates', 0),
+        'hardening_hide_debug_output' => tk_get_option('hardening_hide_debug_output', 0),
+        'hardening_force_ssl_admin' => tk_get_option('hardening_force_ssl_admin', 0),
         'hardening_browser_cache_enabled' => tk_get_option('hardening_browser_cache_enabled', 1),
         'hardening_hide_wp_version' => tk_get_option('hardening_hide_wp_version', 1),
         'hardening_clean_wp_head' => tk_get_option('hardening_clean_wp_head', 1),
@@ -2770,6 +2801,14 @@ function tk_render_hardening_page() {
                         
                         tk_render_switch('block_plugin_installs', 'Block plugin/theme installations', 'A hardcore lock that prevents any new plugin/theme installs until disabled.', $opts['hardening_block_plugin_installs']);
                         
+                        tk_render_switch('disallow_file_mods', 'Lock all plugin, theme and core changes', 'Same as DISALLOW_FILE_MODS. Blocks installs, updates and deletions from the dashboard for everyone, including administrators and Tool Kits itself, and stops automatic updates. Security updates must then come from WP-CLI, SSH or a deploy. Turn off to update from the dashboard.', $opts['hardening_disallow_file_mods']);
+
+                        tk_render_switch('disable_auto_updates', 'Disable all automatic updates', 'Same as AUTOMATIC_UPDATER_DISABLED. Stops automatic core, plugin, theme and translation updates, including security releases. Manual updates still work. To stop only core updates, use Monitoring > Quick Actions.', $opts['hardening_disable_auto_updates']);
+
+                        tk_render_switch('hide_debug_output', 'Hide debug errors from visitors', 'Turns off on-screen PHP and database errors, like WP_DEBUG_DISPLAY false. Errors raised before plugins load can still show, so also set WP_DEBUG to false in wp-config.php on production.', $opts['hardening_hide_debug_output']);
+
+                        tk_render_switch('force_ssl_admin', 'Force HTTPS for login and dashboard', 'Same as FORCE_SSL_ADMIN. Can only be turned on while this page is open over HTTPS and the WordPress Address starts with https://.', $opts['hardening_force_ssl_admin']);
+
                         tk_render_switch('browser_cache', 'Leverage browser caching', 'Adds expires and cache-control headers for static assets in .htaccess.', $opts['hardening_browser_cache_enabled'], 'Optimizes loading speed by telling browsers to keep CSS, JS, and images cached for 1 year.');
                         
                         if ($opts['hardening_browser_cache_enabled'] && tk_hardening_detect_server() === 'nginx') : ?>
@@ -3178,6 +3217,14 @@ function tk_hardening_save() {
         tk_update_posted_flag('hardening_server_aware_enabled', 'server_aware');
         tk_update_posted_flag('hardening_block_uploads_php', 'block_uploads_php');
         tk_update_posted_flag('hardening_block_plugin_installs', 'block_plugin_installs');
+        tk_update_posted_flag('hardening_disallow_file_mods', 'disallow_file_mods');
+        tk_update_posted_flag('hardening_disable_auto_updates', 'disable_auto_updates');
+        tk_update_posted_flag('hardening_hide_debug_output', 'hide_debug_output');
+        if (tk_form_has_field('force_ssl_admin')) {
+            // A proxy that hides HTTPS from WordPress would cause an endless redirect, so HTTPS must be detected now.
+            $https_ready = is_ssl() && stripos((string) get_option('siteurl'), 'https://') === 0;
+            tk_update_option('hardening_force_ssl_admin', !empty($_POST['force_ssl_admin']) && $https_ready ? 1 : 0);
+        }
         tk_update_posted_flag('hardening_browser_cache_enabled', 'browser_cache');
         tk_update_posted_flag('hardening_disable_pingbacks', 'pingbacks');
         tk_hardening_apply_root_server_rules();

@@ -12,8 +12,6 @@ function tk_admin_menu_init() {
 function tk_admin_menu_features_init(): void {
     add_action('admin_enqueue_scripts', 'tk_monitoring_maybe_enqueue_assets');
     add_action('admin_post_tk_toolkits_audit_clear', 'tk_toolkits_audit_clear');
-    add_action('admin_post_tk_set_wpconfig_readonly', 'tk_set_wpconfig_readonly');
-    add_action('admin_post_tk_set_wpconfig_writable', 'tk_set_wpconfig_writable');
     add_action('admin_post_tk_toggle_core_updates', 'tk_toggle_core_updates');
     add_action('admin_post_tk_clear_cache', 'tk_clear_cache_handler');
     add_action('admin_post_tk_remove_ds_store', 'tk_remove_ds_store_handler');
@@ -1902,40 +1900,6 @@ function tk_toolkits_audit_clear() {
     tk_update_option('toolkits_audit_log', array());
     tk_toolkits_audit_log('audit_clear', array('user' => wp_get_current_user()->user_login));
     wp_redirect(admin_url('admin.php?page=tool-kits-access&tk_cleared=1'));
-    exit;
-}
-
-function tk_set_wpconfig_readonly() {
-    if (!tk_is_admin_user()) wp_die('Forbidden');
-    tk_check_nonce('tk_set_wpconfig_readonly');
-    $path = tk_hardening_wp_config_path();
-    if ($path === '' || !file_exists($path)) {
-        wp_redirect(admin_url('admin.php?page=tool-kits-monitoring&tk_wpconfig=missing#actions'));
-        exit;
-    }
-    $ok = false;
-    foreach (array(0440, 0444) as $perm) {
-        if (@chmod($path, $perm)) {
-            $ok = true;
-            break;
-        }
-    }
-    $status = $ok ? 'ok' : 'fail';
-    wp_redirect(admin_url('admin.php?page=tool-kits-monitoring&tk_wpconfig=' . $status . '#actions'));
-    exit;
-}
-
-function tk_set_wpconfig_writable() {
-    if (!tk_is_admin_user()) wp_die('Forbidden');
-    tk_check_nonce('tk_set_wpconfig_writable');
-    $path = tk_hardening_wp_config_path();
-    if ($path === '' || !file_exists($path)) {
-        wp_redirect(admin_url('admin.php?page=tool-kits-monitoring&tk_wpconfig=missing#actions'));
-        exit;
-    }
-    $ok = @chmod($path, 0644);
-    $status = $ok ? 'writable' : 'fail';
-    wp_redirect(admin_url('admin.php?page=tool-kits-monitoring&tk_wpconfig=' . $status . '#actions'));
     exit;
 }
 

@@ -126,4 +126,29 @@ check(wp_stub_catch('tk_general_save') instanceof WpStubRedirect, 'Saving Server
 check(($GLOBALS['wp_stub']['options']['timezone_string'] ?? '') === 'Asia/Jakarta' && opts()['tk_server_timezone'] === '', 'Server Time must set timezone_string and clear the legacy override');
 check(date_default_timezone_get() === 'UTC', 'Saving Server Time must not change PHP\'s default timezone');
 
+// 7. Production lock: off by default, applied at runtime, and HTTPS is forced only when it is known to work.
+if (!function_exists('is_ssl')) { function is_ssl() { return !empty($GLOBALS['fixture_ssl']); } }
+if (!function_exists('force_ssl_admin')) { function force_ssl_admin($force = null) { $GLOBALS['fixture_forced_ssl'] = $force; } }
+$lock = array('disallow_file_mods' => '1', 'disable_auto_updates' => '1', 'hide_debug_output' => '1', 'force_ssl_admin' => '1');
+$GLOBALS['wp_stub']['options'] = array('siteurl' => 'https://example.test', 'tk_options' => array('hardening_auto_applied' => 1));
+ini_set('display_errors', '1');
+wp_stub_request(TK_SERVER);
+tk_hardening_init();
+check(!defined('DISALLOW_FILE_MODS') && !defined('AUTOMATIC_UPDATER_DISABLED') && ini_get('display_errors') === '1' && !isset($GLOBALS['fixture_forced_ssl']), 'The production lock must be off by default');
+save_hardening('general', $lock);
+check(opts()['hardening_force_ssl_admin'] === 0, 'HTTPS must not be forced when saved over HTTP');
+$GLOBALS['fixture_ssl'] = true;
+save_hardening('general', $lock);
+check(opts()['hardening_force_ssl_admin'] === 1 && opts()['hardening_disallow_file_mods'] === 1, 'The production lock must be saved');
+$GLOBALS['wp_stub']['options']['siteurl'] = 'http://example.test';
+tk_hardening_apply_production_lock();
+check(!isset($GLOBALS['fixture_forced_ssl']), 'HTTPS must not be forced on an http:// site address');
+$GLOBALS['wp_stub']['options']['siteurl'] = 'https://example.test';
+tk_hardening_apply_production_lock();
+$hidden = ini_get('display_errors');
+ini_set('display_errors', '1');
+check(DISALLOW_FILE_MODS === true && AUTOMATIC_UPDATER_DISABLED === true && $hidden === '0' && $GLOBALS['fixture_forced_ssl'] === true, 'The production lock must be applied');
+save_hardening('general', array('tk_switches' => array_keys($lock)));
+check(opts()['hardening_disallow_file_mods'] === 0 && opts()['hardening_force_ssl_admin'] === 0, 'The production lock can be turned off again');
+
 wp_stub_done('recommended defaults once with one write, all options can be turned off, save normalization and access checks, XML-RPC block, PHP timezone stays UTC');

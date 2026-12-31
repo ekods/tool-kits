@@ -616,6 +616,10 @@ function tk_tamper_detect_security(): array {
         'hardening_csp_strict_enabled' => 'CSP strict',
         'hardening_block_uploads_php' => 'Block uploads PHP',
         'hardening_block_plugin_installs' => 'Block plugin/theme installs',
+        'hardening_disallow_file_mods' => 'Plugin, theme and core changes locked',
+        'hardening_disable_auto_updates' => 'Automatic updates disabled',
+        'hardening_hide_debug_output' => 'Debug output hidden',
+        'hardening_force_ssl_admin' => 'HTTPS forced for admin',
         'hardening_server_signature_hide' => 'Server signature hidden',
         'hardening_cookie_httponly_force' => 'Cookie HttpOnly',
         'hardening_disable_wp_cron' => 'WP-Cron disabled',
@@ -774,6 +778,15 @@ function tk_hardening_active_items(): array {
     }
     if (tk_get_option('hardening_block_plugin_installs', 1)) {
         $items[] = array('label' => 'Block plugin installs (non-admin)', 'link' => $base_url . '#section-block_plugin_installs');
+    }
+    if (tk_get_option('hardening_disallow_file_mods', 0)) {
+        $items[] = array('label' => 'Plugin, theme and core changes locked', 'link' => $base_url . '#section-disallow_file_mods');
+    }
+    if (tk_get_option('hardening_hide_debug_output', 0)) {
+        $items[] = array('label' => 'Debug output hidden', 'link' => $base_url . '#section-hide_debug_output');
+    }
+    if (tk_get_option('hardening_force_ssl_admin', 0)) {
+        $items[] = array('label' => 'HTTPS forced for admin', 'link' => $base_url . '#section-force_ssl_admin');
     }
     if (tk_get_option('hardening_disable_pingbacks', 1)) {
         $items[] = array('label' => 'XML-RPC pingbacks disabled', 'link' => $base_url . '#section-pingbacks');
@@ -983,6 +996,10 @@ function tk_option_init_defaults() {
         'hardening_mysql_allow_public_host' => 0,
         'hardening_core_auto_updates' => 1,
         'hardening_block_plugin_installs' => 1,
+        'hardening_disallow_file_mods' => 0,
+        'hardening_disable_auto_updates' => 0,
+        'hardening_hide_debug_output' => 0,
+        'hardening_force_ssl_admin' => 0,
         'monitoring_alert_email' => '',
         'monitoring_noncore_known' => array(),
         'monitoring_tamper_enabled' => 1,

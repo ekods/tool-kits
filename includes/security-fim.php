@@ -7,7 +7,9 @@ function tk_fim_init() {
     add_action('admin_post_tk_fim_plugins_scan', 'tk_fim_plugins_scan_handler');
     add_action('admin_post_tk_fim_plugins_settings', 'tk_fim_plugins_settings_handler');
     add_action('admin_post_tk_fim_plugins_accept', 'tk_fim_plugins_accept_handler');
+    add_action('admin_post_tk_fim_plugins_approve', 'tk_fim_plugins_approve_handler');
     add_action('tk_fim_plugins_cron', 'tk_fim_plugins_cron_run');
+    add_action('tk_fim_plugins_cron', 'tk_fim_core_cron_run', 20);
     add_action('admin_init', 'tk_fim_plugins_sync_schedule');
     add_action('upgrader_process_complete', 'tk_fim_plugins_forget_updated', 10, 2);
 }
@@ -65,10 +67,67 @@ function tk_fim_core_scan(): array {
         }
     }
     
+    foreach (tk_fim_core_unexpected_files($checksums) as $file) {
+        $altered_files[] = $file . ' (unexpected)';
+    }
+
     tk_update_option('tk_fim_last_scan_result', $altered_files);
     tk_update_option('tk_fim_last_scan_time', time());
     
     return array('ok' => true, 'files' => $altered_files, 'message' => 'File integrity scan completed. ' . count($altered_files) . ' integrity issues found.');
+}
+
+// Code files and symlinks in wp-admin and wp-includes that WordPress does not ship: a common place to hide a web shell.
+function tk_fim_core_unexpected_files(array $checksums): array {
+    $unexpected = array();
+    $root = rtrim(ABSPATH, '/\\');
+    $stack = array('wp-admin', 'wp-includes');
+    while (!empty($stack)) {
+        $directory = array_pop($stack);
+        $entries = is_dir($root . '/' . $directory) ? @scandir($root . '/' . $directory) : array();
+        if (!is_array($entries)) {
+            $unexpected[] = $directory . '/ (unreadable folder)';
+            continue;
+        }
+        foreach ($entries as $entry) {
+            if ($entry === '.' || $entry === '..') {
+                continue;
+            }
+            $rel = $directory . '/' . $entry;
+            if (!is_link($root . '/' . $rel) && is_dir($root . '/' . $rel)) {
+                $stack[] = $rel;
+            } elseif (!isset($checksums[$rel]) && (is_link($root . '/' . $rel) || tk_fim_is_code_file($rel))) {
+                $unexpected[] = $rel;
+            }
+        }
+    }
+    sort($unexpected);
+    return $unexpected;
+}
+
+// Runs with the daily plugin scan. A failed checksum download keeps the last result and sends nothing.
+function tk_fim_core_cron_run(): void {
+    if (!tk_get_option('fim_plugins_enabled', 1)) {
+        return;
+    }
+    $result = tk_fim_core_scan();
+    if (!$result['ok']) {
+        return;
+    }
+    if (empty($result['files'])) {
+        delete_option('tk_fim_core_alert_signature');
+        return;
+    }
+    $email = tk_get_option('monitoring_alert_email', '');
+    $signature = sha1(implode("\n", $result['files']));
+    if (!is_string($email) || $email === '' || get_option('tk_fim_core_alert_signature', '') === $signature) {
+        return;
+    }
+    $listed = array_slice($result['files'], 0, 50);
+    $more = count($result['files']) - count($listed);
+    wp_mail($email, 'Tool Kits: WordPress core integrity alert', "WordPress core files differ from the official release:\n\n- " . implode("\n- ", $listed)
+        . ($more > 0 ? "\n- ... and {$more} more" : '') . "\n\nReview them under Tool Kits > Monitoring > Integrity. Reinstalling the same WordPress version restores changed and missing files; unexpected files must be reviewed separately.");
+    update_option('tk_fim_core_alert_signature', $signature, false);
 }
 
 function tk_fim_clear_handler() {
@@ -105,7 +164,7 @@ const TK_FIM_PLUGINS_LIST_LIMIT = 50;
 function tk_fim_is_code_file(string $rel): bool {
     $name = strtolower(basename($rel));
     return $name === '.htaccess' || $name === '.user.ini'
-        || (bool) preg_match('/\.(php\d?|phtml|phps|phar|inc|m?js|cjs|html?|ico)$/', $name);
+        || (bool) preg_match('/\.(php\d?|phtml|pht|phps|phar|inc|m?js|cjs|html?|ico)$/', $name);
 }
 
 function tk_fim_plugin_files(string $file): array {
@@ -252,6 +311,7 @@ function tk_fim_plugins_run(): array {
 
         $kept[$file] = $entry;
         $row['mode'] = $entry['source'];
+        $row['approved'] = !empty($entry['approved_at']);
         $diff = tk_fim_plugin_compare($entry['hashes'], $files);
         $issues = count($diff['changed']) + count($diff['added']) + count($diff['missing']);
         foreach ($diff as $kind => $list) {
@@ -381,7 +441,43 @@ function tk_fim_plugins_accept_handler(): void {
     tk_require_admin_post('tk_fim_plugins_accept');
     tk_require_site_admin();
     tk_fim_plugins_accept();
+    tk_toolkits_audit_log('plugin_baseline_accept');
     tk_fim_plugins_redirect('Current plugin files accepted as the new reference.');
+}
+
+function tk_fim_approval(): array {
+    return array('approved_by' => function_exists('get_current_user_id') ? get_current_user_id() : 0, 'approved_at' => time());
+}
+
+// A snapshot is taken automatically on the first scan; approving records that an administrator trusts its source.
+function tk_fim_plugins_approve_handler(): void {
+    tk_require_admin_post('tk_fim_plugins_approve');
+    tk_require_site_admin();
+    $approved = tk_fim_plugins_approve();
+    if ($approved > 0) {
+        tk_toolkits_audit_log('plugin_baseline_approve', array('count' => $approved));
+    }
+    tk_fim_plugins_redirect(sprintf('%d plugin snapshot(s) approved. Plugins with findings were skipped.', $approved));
+}
+
+function tk_fim_plugins_approve(): int {
+    $report = get_option(TK_FIM_PLUGINS_REPORT_OPTION, array());
+    $baselines = get_option(TK_FIM_PLUGINS_BASELINE_OPTION, array());
+    $approved = 0;
+    foreach ((array) ($report['plugins'] ?? array()) as $file => $row) {
+        $local = isset($baselines[$file]) && $baselines[$file]['source'] === 'local' && in_array($row['mode'], array('local', 'new'), true);
+        if (!$local || !empty($baselines[$file]['approved_at']) || !empty($row['changed']) || !empty($row['added']) || !empty($row['missing']) || !empty($row['note'])) {
+            continue;
+        }
+        $baselines[$file] = $baselines[$file] + tk_fim_approval();
+        $report['plugins'][$file]['approved'] = true;
+        $approved++;
+    }
+    if ($approved > 0) {
+        update_option(TK_FIM_PLUGINS_BASELINE_OPTION, $baselines, false);
+        update_option(TK_FIM_PLUGINS_REPORT_OPTION, $report, false);
+    }
+    return $approved;
 }
 
 function tk_fim_plugins_accept(): array {
@@ -390,7 +486,7 @@ function tk_fim_plugins_accept(): array {
     $baselines = is_array($baselines) ? $baselines : array();
     foreach ((array) ($report['plugins'] ?? array()) as $file => $row) {
         if (!empty($row['changed']) || !empty($row['added']) || !empty($row['missing']) || !empty($row['note'])) {
-            $baselines[$file] = array('version' => (string) $row['version'], 'source' => 'local', 'hashes' => tk_fim_plugin_snapshot(tk_fim_plugin_files((string) $file)));
+            $baselines[$file] = array('version' => (string) $row['version'], 'source' => 'local', 'hashes' => tk_fim_plugin_snapshot(tk_fim_plugin_files((string) $file))) + tk_fim_approval();
         }
     }
     update_option(TK_FIM_PLUGINS_BASELINE_OPTION, $baselines, false);

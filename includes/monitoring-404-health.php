@@ -343,24 +343,11 @@ function tk_healthcheck_cpu_cores(): ?int {
     if (is_numeric($cached)) {
         return (int) $cached > 0 ? (int) $cached : null;
     }
-    if (function_exists('shell_exec')) {
-        $commands = array(
-            'getconf _NPROCESSORS_ONLN',
-            'nproc',
-            'sysctl -n hw.ncpu',
-        );
-
-        foreach ($commands as $command) {
-            $output = @shell_exec($command . ' 2>/dev/null');
-            $cores = is_string($output) ? (int) trim($output) : 0;
-            if ($cores > 0) {
-                set_transient('tk_healthcheck_cpu_cores', $cores, HOUR_IN_SECONDS);
-                return $cores;
-            }
-        }
-    }
-    set_transient('tk_healthcheck_cpu_cores', 0, HOUR_IN_SECONDS);
-    return null;
+    // Read from the kernel instead of running a command; other systems report no core count.
+    $cpuinfo = @file_get_contents('/proc/cpuinfo');
+    $cores = is_string($cpuinfo) ? (int) preg_match_all('/^processor\s*:/m', $cpuinfo) : 0;
+    set_transient('tk_healthcheck_cpu_cores', $cores, HOUR_IN_SECONDS);
+    return $cores > 0 ? $cores : null;
 }
 
 function tk_healthcheck_next_cron_timestamp(): ?int {

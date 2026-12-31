@@ -51,6 +51,7 @@ function tk_require_site_admin() { $GLOBALS['guarded'][] = 'site_admin'; }
 function admin_url($path) { return '/wp-admin/' . $path; }
 function add_query_arg($args, $url) { return $url . '?' . http_build_query($args); }
 function wp_safe_redirect($url) { throw new LogicException($url); }
+function tk_toolkits_audit_log($action, $detail = array()) { $GLOBALS['audit'][] = $action; }
 function release(string $key, array $files) {
     $list = array();
     foreach ($files as $rel => $content) $list[$rel] = array('md5' => md5($content), 'sha256' => hash('sha256', $content));
@@ -115,6 +116,12 @@ verify(tk_fim_plugins_run()['issues'] === 0, 'Accepted files must become the ref
 verify(rows()['official/official.php']['mode'] === 'local', 'An accepted WordPress.org plugin keeps the accepted snapshot');
 tk_fim_plugins_cron_run();
 verify(count($GLOBALS['mails']) === 1, 'A clean scan sends nothing');
+
+// Automatic snapshots stay unapproved until an administrator approves them.
+verify(rows()['custom/custom.php']['approved'] === true && rows()['single.php']['approved'] === false, 'Accepted plugins must be approved, automatic snapshots must not');
+try { tk_fim_plugins_approve_handler(); } catch (LogicException $redirect) {}
+verify(rows()['single.php']['approved'] === true && tk_fim_plugins_run() && rows()['single.php']['approved'] === true, 'Snapshot approval was not kept');
+verify($GLOBALS['audit'] === array('plugin_baseline_accept', 'plugin_baseline_approve'), 'Approvals must be logged');
 
 // Update through WordPress: the next scan verifies the new release.
 put('official/official.php', "<?php // official 1.1");

@@ -58,7 +58,7 @@ if (!defined('ABSPATH')) { exit; }
     $notices = array(
         'tk_wpconfig' => array(
             'ok' => array(__('wp-config.php permissions updated.', 'tool-kits'), 'success'),
-            'writable' => array(__('wp-config.php set to writable.', 'tool-kits'), 'success'),
+            'writable' => array(__('wp-config.php write access restored.', 'tool-kits'), 'success'),
             'fail' => array(__('Failed to update wp-config.php permissions. Please adjust manually.', 'tool-kits'), 'error'),
             'missing' => array(__('wp-config.php not found.', 'tool-kits'), 'warning'),
         ),
@@ -69,6 +69,13 @@ if (!defined('ABSPATH')) { exit; }
         'tk_cache' => array(
             'ok' => array(__('Cache cleared.', 'tool-kits') . ' ' . get_transient('tk_cache_last_notice'), 'success'),
             'fail' => array(__('Cache clear failed.', 'tool-kits') . ' ' . get_transient('tk_cache_last_notice'), 'error'),
+        ),
+        'tk_admin_review' => array(
+            'ok' => array(__('Selected accounts marked as reviewed.', 'tool-kits'), 'success'),
+            'partial' => array(__('Some accounts were not marked: none was selected, or an account changed after the page was loaded.', 'tool-kits'), 'warning'),
+        ),
+        'tk_fs_audit' => array(
+            'done' => array(__('Permission audit completed. Nothing was changed.', 'tool-kits'), 'success'),
         ),
         'tk_ds_store' => array(
             'ok' => array(__('.DS_Store/__MACOSX cleanup completed.', 'tool-kits') . ' ' . get_transient('tk_ds_store_last_notice'), 'success'),
@@ -156,6 +163,7 @@ if (!defined('ABSPATH')) { exit; }
             <button type="button" class="tk-tabs-nav-button" data-panel="health"><?php _e('Healthcheck', 'tool-kits'); ?></button>
             <button type="button" class="tk-tabs-nav-button" data-panel="operations"><?php _e('Background Jobs', 'tool-kits'); ?></button>
             <button type="button" class="tk-tabs-nav-button" data-panel="integrity"><?php _e('Integrity', 'tool-kits'); ?></button>
+            <button type="button" class="tk-tabs-nav-button" data-panel="administrators"><?php _e('Administrators', 'tool-kits'); ?></button>
         </div>
         <div class="tk-tabs-content" id="tk-monitoring-tabs-content">
             <!-- Panel: Overview -->
@@ -289,7 +297,7 @@ if (!defined('ABSPATH')) { exit; }
                     <?php if ($wp_config_path !== '') : ?>
                         <div class="tk-card" style="background:var(--tk-bg-soft); border-radius:16px;">
                             <h4 style="margin:0 0 12px;"><?php _e('Wp-Config Guard', 'tool-kits'); ?></h4>
-                            <p class="description" style="margin-bottom:20px;"><?php _e('Modify file permissions to prevent unauthorized editing.', 'tool-kits'); ?></p>
+                            <p class="description" style="margin-bottom:20px;"><?php _e('Removes write access to wp-config.php. Restoring returns the mode it had before. If PHP owns the file, injected code can undo this.', 'tool-kits'); ?></p>
                             <?php if (is_writable($wp_config_path)) : ?>
                                 <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                                     <?php tk_nonce_field('tk_set_wpconfig_readonly'); ?>
@@ -300,7 +308,7 @@ if (!defined('ABSPATH')) { exit; }
                                 <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                                     <?php tk_nonce_field('tk_set_wpconfig_writable'); ?>
                                     <input type="hidden" name="action" value="tk_set_wpconfig_writable">
-                                    <button class="button button-hero" style="width: 100%"><?php _e('Make Writable', 'tool-kits'); ?></button>
+                                    <button class="button button-hero" style="width: 100%"><?php _e('Restore Write Access', 'tool-kits'); ?></button>
                                 </form>
                             <?php endif; ?>
                         </div>
@@ -338,6 +346,11 @@ if (!defined('ABSPATH')) { exit; }
                     <p style="margin-top:12px;"><?php _e('Recommended lines for wp-config.php, above "That\'s all, stop editing!":', 'tool-kits'); ?></p>
                     <pre style="background:var(--tk-bg-soft); padding:12px; border-radius:8px; overflow:auto;">define('DISALLOW_FILE_EDIT', true);
 define('WP_AUTO_UPDATE_CORE', 'minor');
+// On production. Replace existing WP_DEBUG lines instead of adding a second one:
+define('WP_DEBUG', false);
+define('WP_DEBUG_DISPLAY', false);
+// Only if the site runs on HTTPS:
+define('FORCE_SSL_ADMIN', true);
 // Only if plugins and themes are updated over SSH or a deploy:
 // define('DISALLOW_FILE_MODS', true);</pre>
                 <?php endif; ?>
@@ -371,6 +384,8 @@ define('WP_AUTO_UPDATE_CORE', 'minor');
 
             <!-- Panel: Filesystem -->
             <div class="tk-card tk-tab-panel" data-panel-id="filesystem">
+                <?php if (function_exists('tk_fs_audit_render')) { tk_fs_audit_render(); } ?>
+                <?php if (function_exists('tk_fs_protection_render')) { tk_fs_protection_render(); } ?>
                 <?php 
                 $largest_files = tk_monitoring_get_largest_files(10);
                 $total_largest_size = 0;
@@ -700,7 +715,7 @@ define('WP_AUTO_UPDATE_CORE', 'minor');
                 <?php if (isset($_GET['tk_fim_msg'])) : ?>
                     <?php tk_notice(esc_html(sanitize_text_field(wp_unslash($_GET['tk_fim_msg']))), (isset($_GET['tk_fim_status']) && $_GET['tk_fim_status'] === 'fail') ? 'error' : 'success'); ?>
                 <?php endif; ?>
-                <p><?php _e('Compare local WordPress core files against official WordPress.org checksums.', 'tool-kits'); ?></p>
+                <p><?php _e('Compare local WordPress core files against official WordPress.org checksums, and find code files in wp-admin and wp-includes that are not part of WordPress.', 'tool-kits'); ?></p>
                 
                 <div style="display:flex; gap:10px; margin-bottom:20px;">
                     <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
@@ -718,7 +733,7 @@ define('WP_AUTO_UPDATE_CORE', 'minor');
                     <div style="background:var(--tk-bg-soft); padding:20px; border-radius:12px; border:1px solid var(--tk-border-soft);">
                         <p><strong><?php _e('Last Scan:', 'tool-kits'); ?></strong> <?php echo date_i18n('Y-m-d H:i:s', $last_scan); ?></p>
                         <?php if (empty($altered_files)) : ?>
-                            <div class="tk-alert tk-alert-success">&#10003; <?php _e('Checked core files matched WordPress.org checksums. Missing optional content bundles and distribution documentation are excluded.', 'tool-kits'); ?></div>
+                            <div class="tk-alert tk-alert-success">&#10003; <?php _e('Checked core files matched WordPress.org checksums, and no extra code files were found in wp-admin or wp-includes. Missing optional content bundles and distribution documentation are excluded.', 'tool-kits'); ?></div>
                         <?php else : ?>
                             <div class="tk-alert tk-alert-error">
                                 <h3><?php printf(__('%d core integrity issues detected', 'tool-kits'), count($altered_files)); ?></h3>
@@ -750,7 +765,7 @@ define('WP_AUTO_UPDATE_CORE', 'minor');
                     <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="display:flex; gap:10px; align-items:center;">
                         <?php tk_nonce_field('tk_fim_plugins_settings'); ?>
                         <input type="hidden" name="action" value="tk_fim_plugins_settings">
-                        <label><input type="checkbox" name="fim_plugins_enabled" value="1" <?php checked((int) tk_get_option('fim_plugins_enabled', 1), 1); ?>> <?php _e('Scan plugin files daily', 'tool-kits'); ?></label>
+                        <label><input type="checkbox" name="fim_plugins_enabled" value="1" <?php checked((int) tk_get_option('fim_plugins_enabled', 1), 1); ?>> <?php _e('Scan core, plugin, theme and custom code files daily', 'tool-kits'); ?></label>
                         <button class="button"><?php _e('Save', 'tool-kits'); ?></button>
                     </form>
                     <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
@@ -766,6 +781,15 @@ define('WP_AUTO_UPDATE_CORE', 'minor');
                         </form>
                     <?php endif; ?>
                 </div>
+                <?php $fim_unapproved = count(array_filter($fim_plugins_rows, function ($row) { return in_array($row['mode'], array('local', 'new'), true) && empty($row['approved']); })); ?>
+                <?php if ($fim_unapproved > 0) : ?>
+                    <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="margin-bottom:16px;">
+                        <?php tk_nonce_field('tk_fim_plugins_approve'); ?>
+                        <input type="hidden" name="action" value="tk_fim_plugins_approve">
+                        <p><?php echo esc_html(sprintf(__('%d plugin(s) use a snapshot nobody approved. It detects later changes, but does not prove the files were clean when it was taken.', 'tool-kits'), $fim_unapproved)); ?></p>
+                        <button class="button"><?php _e('Approve Snapshots Without Findings', 'tool-kits'); ?></button>
+                    </form>
+                <?php endif; ?>
                 <?php if (!tk_get_option('monitoring_alert_email', '')) : ?>
                     <p class="description"><?php _e('No Alert Email is set, so the daily scan only updates this report.', 'tool-kits'); ?></p>
                 <?php endif; ?>
@@ -795,7 +819,7 @@ define('WP_AUTO_UPDATE_CORE', 'minor');
                                             <?php if ($fim_more > 0) : ?><br><?php echo esc_html(sprintf(__('... and %d more', 'tool-kits'), $fim_more)); ?><?php endif; ?></p>
                                         <?php endforeach; ?>
                                         <?php if (!$fim_any && empty($fim_row['note'])) : ?>
-                                            <?php echo $fim_row['mode'] === 'unchecked' ? esc_html__('Could not reach WordPress.org; the next scan retries.', 'tool-kits') : '<span class="tk-badge tk-on">' . esc_html__('OK', 'tool-kits') . '</span>'; ?>
+                                            <?php echo $fim_row['mode'] === 'unchecked' ? esc_html__('Could not reach WordPress.org; the next scan retries.', 'tool-kits') : (in_array($fim_row['mode'], array('local', 'new'), true) && empty($fim_row['approved']) ? '<span class="tk-badge">' . esc_html__('No changes, not approved', 'tool-kits') . '</span>' : '<span class="tk-badge tk-on">' . esc_html__('OK', 'tool-kits') . '</span>'); ?>
                                         <?php endif; ?>
                                     </td>
                                 </tr>
@@ -804,6 +828,12 @@ define('WP_AUTO_UPDATE_CORE', 'minor');
                         </table>
                     </div>
                 <?php endif; ?>
+                <?php if (function_exists('tk_code_render')) { tk_code_render(); } ?>
+            </div>
+
+            <!-- Panel: Administrators -->
+            <div class="tk-card tk-tab-panel" data-panel-id="administrators">
+                <?php if (function_exists('tk_admin_audit_render')) { tk_admin_audit_render(); } ?>
             </div>
         </div>
     </div>

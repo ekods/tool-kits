@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Tool Kits
  * Description: Admin toolkit: DB migrate/export, DB cleanup, and security modules (hide login, captcha, antispam contact, rate limit, login log, hardening).
- * Version: 2.9.31
+ * Version: 2.9.32
  * Requires at least: 5.8
  * Requires PHP: 7.4
  * GitHub Plugin URI: https://github.com/ekods/tool-kits
@@ -32,7 +32,7 @@ if (version_compare(PHP_VERSION, TK_MINIMUM_PHP, '<')) {
     return;
 }
 
-define('TK_VERSION', '2.9.31');
+define('TK_VERSION', '2.9.32');
 define('TK_PATH', plugin_dir_path(__FILE__));
 define('TK_URL', plugin_dir_url(__FILE__));
 define('TK_SLUG', 'tool-kits');
@@ -126,6 +126,10 @@ $tk_modules = array(
     'user-id-change.php'        => 'tk_user_id_change_init',
     'github-update-check.php'   => 'tk_github_update_init',
     'security-fim.php'          => 'tk_fim_init',
+    'filesystem-audit.php'      => 'tk_fs_audit_init',
+    'filesystem-protection.php' => 'tk_fs_protection_init',
+    'code-baseline.php'         => 'tk_code_baseline_init',
+    'admin-audit.php'           => 'tk_admin_audit_init',
     'weekly-summary.php'        => 'tk_weekly_summary_init',
     'analytics.php'             => 'tk_analytics_init',
     'cookie-consent.php'        => 'tk_cookie_consent_init',
@@ -142,7 +146,7 @@ $tk_modules = array(
 $tk_admin_only_modules = array(
     'health-center.php', 'db-migrate.php', 'malware-scanner.php', 'html-injection-scanner.php', 'content-spam-scanner.php',
     'vulnerability-scanner.php', 'incident-response.php', 'theme-checker.php', 'security-fim.php', 'weekly-summary.php',
-    'dashboard-widget.php', 'role-management.php', 'user-id-change.php', 'optimization.php',
+    'filesystem-audit.php', 'filesystem-protection.php', 'code-baseline.php', 'admin-audit.php', 'dashboard-widget.php', 'role-management.php', 'user-id-change.php', 'optimization.php',
 );
 
 /**

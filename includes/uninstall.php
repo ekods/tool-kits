@@ -13,7 +13,7 @@ function tk_uninstall_option_names(): array {
     return array(
         'tk_options', 'tk_version', 'tk_previous_version', 'tk_uninstall_delete_data', 'tk_server_timezone', 'tk_sessions_invalidated_for_version',
         'tk_license_reset_skip_validate', 'tk_github_updater_status', 'tk_hidden_admin_menus', 'tk_heartbeat_cron_metrics',
-        'tk_firewall_event_log', 'tk_rate_limit_blocked_ips', 'tk_fim_last_scan_result', 'tk_fim_last_scan_time',
+        'tk_firewall_event_log', 'tk_rate_limit_blocked_ips', 'tk_fim_last_scan_result', 'tk_fim_last_scan_time', 'tk_fs_audit_report', 'tk_wpconfig_original_mode', 'tk_code_baseline', 'tk_code_report', 'tk_code_alert_signature', 'tk_admin_audit_reviewed',
         'tk_db_cleanup_acf_last_run', 'tk_db_cleanup_revision_last_run', 'tk_login_log_schema_version',
         'tk_security_events_schema_version', 'tk_fragment_cache_keys', 'tk_tamper_last_alert_signature',
         'tk_runtime_suspended',
